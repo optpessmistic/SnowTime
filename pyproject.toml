@@ -1,0 +1,30 @@
+[project]
+name = "snowgame"
+version = "0.0.1"
+description = "Mechanic-tribute card game (working title; see SnowTime-Plan.md)"
+requires-python = ">=3.11"
+dependencies = [
+    "nicegui>=2.0",
+    "fastapi>=0.115",
+    "python-socketio>=5.11",
+    "pydantic>=2.7",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "hypothesis>=6",
+    "ruff>=0.6",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
