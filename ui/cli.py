@@ -15,46 +15,32 @@ import time
 
 from ai import DIFFICULTIES, make_bot
 from engine import (
-    BattleScored,
-    BonusAdvanced,
     Card,
     CardKind,
-    CardsRevealed,
     CommitCard,
-    EnergyScored,
     Event,
-    FruitScored,
-    FruitSpawned,
     GameConfig,
-    GameEnded,
     GameState,
     IllegalAction,
     PeekReplace,
-    PeekReplaced,
     Phase,
-    PlayerKnocked,
     RecoverPick,
-    RecoverTaken,
-    ScoreAdvanced,
-    WipeScored,
     apply_action,
     legal_actions,
     new_game,
 )
+from ui.i18n import card_name as i18n_card_name
+from ui.i18n import describe_event
 
 # Windows 控制台默认 GBK，中文事件日志会乱码
 with contextlib.suppress(AttributeError):
     sys.stdout.reconfigure(encoding="utf-8")
 
-SPECIAL_NAMES = {CardKind.WIPE: "暴风雪", CardKind.PEEK: "观察者", CardKind.RECOVER: "治疗师"}
-KNOCK_CAUSES = {"melee": "同层混战", "ambush": "遭埋伏", "wipe": "被暴风雪扫落"}
 KEY_TO_SPECIAL = {"w": CardKind.WIPE, "p": CardKind.PEEK, "r": CardKind.RECOVER}
 
 
 def card_name(card: Card) -> str:
-    if card.kind is CardKind.NUMBER:
-        return f"数字{card.value}"
-    return SPECIAL_NAMES[card.kind]
+    return i18n_card_name(card, "zh")
 
 
 def card_key(card: Card) -> str:
@@ -65,35 +51,7 @@ def card_key(card: Card) -> str:
 
 
 def describe(e: Event) -> str | None:
-    match e:
-        case FruitSpawned():
-            return f"生果：掷出 {e.rolls}，果实落在 {e.placed} 层"
-        case CardsRevealed():
-            plays = "，".join(f"P{p.pid}={card_name(p.card)}" for p in e.plays)
-            return f"亮牌：{plays}"
-        case PeekReplaced():
-            return f"P{e.pid} 的观察者改出 {card_name(e.card)}"
-        case RecoverTaken():
-            names = "、".join(card_name(c) for c in e.cards) or "（无）"
-            return f"P{e.pid} 的治疗师取回：{names}"
-        case WipeScored():
-            return f"P{e.pid} 的暴风雪扫落 {e.points} 张数字牌，+{e.points} 战斗分"
-        case PlayerKnocked():
-            where = f"于 {e.height} 层" if e.height is not None else ""
-            return f"P{e.pid} {where}{KNOCK_CAUSES[e.cause]}坠落"
-        case BattleScored():
-            return f"P{e.pid} +{e.points} 战斗分"
-        case FruitScored():
-            return f"P{e.pid} 在 {e.height} 层采果 +{e.points} 果实分"
-        case EnergyScored():
-            return f"P{e.pid} 位置最低 +1 能量分"
-        case BonusAdvanced():
-            return f"P{e.pid} 踩中奖励格，额外前进 {e.points} 格"
-        case GameEnded():
-            return f"游戏结束！获胜：{'、'.join(f'P{p}' for p in e.winner_pids)}"
-        case ScoreAdvanced():
-            return None  # 每次得分事件已含分值，积分轨移动不单独刷屏
-    return None
+    return describe_event(e, "zh")
 
 
 class HumanPlayer:
