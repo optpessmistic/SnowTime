@@ -26,6 +26,9 @@ htmlcov/
 *.swp
 *~
 
+# NiceGUI 运行时（用户会话存储）
+.nicegui/
+
 # OS
 .DS_Store
 Thumbs.db
