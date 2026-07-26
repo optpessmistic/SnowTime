@@ -111,7 +111,8 @@ resolve():
     RECOVER 从 committed 回 hand（永不进弃堆）
     # 注：被击落/被弃的数字牌已在 B/A3 步实时移入 discard
 
-生果():   # new_game 时也调用一次（首回合的果实）
+生果():   # new_game 时也调用一次（首回合的果实只体现在初始 branches 上，
+          # 不发事件——建局无事件通道；回放由 seed 重建初始局面）
     for 骰值 d in sorted(掷 config.fruit_dice 颗 d6):   # 升序，供给不足时低层优先
         if 树上果实总数 < config.fruit_supply:
             branches[d].fruit += 1
@@ -150,6 +151,8 @@ advance(pid, n):
 | 三种分数类型 | `models.PointKind`（BATTLE / FRUIT / ENERGY） |
 | 树层与果实 | `models.Branch(height, fruit)` × 7 |
 | 玩家手牌/暗出牌/弃堆/移除区/积分 | `models.PlayerState.hand / committed / discard / removed / score` |
+| RECOVER 的选牌暂存（牌仍在弃堆） | `models.PlayerState.recover_pick`（None=未选，()=选空集；A2 生效后清 None） |
+| PEEK"同时亮开"的簿记 | `models.GameState.peek_done_pids`（补完批量发 PeekReplaced 后清空） |
 | 胜者（重连可读） | `models.GameState.winner_pids` |
 | 奖励格 | `models.BonusSpace(pos, kind, amount)`，`GameConfig.bonus_spaces`（tuple，按 pos 查找） |
 | 可调参数 | `models.GameConfig`（track_length=20、bonus_spaces、recover_max_cards=2、fruit_supply=15 等） |
@@ -162,7 +165,7 @@ advance(pid, n):
 
 | 事件 | 触发点 | 主要字段 |
 |---|---|---|
-| `FruitSpawned` | 建局及每回合收尾生果 | rolls, placed（受供给上限影响，可能少于 rolls） |
+| `FruitSpawned` | 每回合收尾生果（建局的首次生果不发事件，见第 3 节） | rolls, placed（受供给上限影响，可能少于 rolls） |
 | `CardsRevealed` | 全员出牌后亮牌 | plays: RevealedPlay[] |
 | `PeekReplaced` | PEEK 玩家补牌亮出 | pid, card |
 | `RecoverTaken` | RECOVER 生效 | pid, cards |
@@ -172,7 +175,7 @@ advance(pid, n):
 | `FruitScored` | 采果 | pid, height, points |
 | `EnergyScored` | 最低处存活奖励 | pid |
 | `BonusAdvanced` | 奖励格加成 | pid, points |
-| `ScoreAdvanced` | 任何积分标记移动（由 advance 统一发出） | pid, to |
+| `ScoreAdvanced` | 任何积分标记移动（由 advance 统一发出；0 分不算移动、不发） | pid, to |
 | `GameEnded` | 即时获胜触发 | winner_pids |
 
 ## 6. Phase 1 实现清单（按依赖顺序）

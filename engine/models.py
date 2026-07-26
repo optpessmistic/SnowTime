@@ -72,6 +72,9 @@ class PlayerState(BaseModel):
     removed: tuple[Card, ...] = ()  # 用掉的一次性特殊卡（PEEK/WIPE），永久移出
     committed: Card | None = None  # 本回合暗出的牌（服务端视角，对他人保密）
     score: int = 0  # 积分轨位置
+    # RECOVER_PICK 中选定的取回牌；None=未选，()=选了空集。牌本身仍在 discard，
+    # 到 RESOLVE 的 A2 步才移动（state-machine.md 第 3 节），故不影响 10 张守恒。
+    recover_pick: tuple[Card, ...] | None = None
     # 任意时刻每张牌恰在 hand/committed/discard/removed 之一，合计恒为 10 张
 
 
@@ -112,6 +115,8 @@ class GameState(BaseModel):
     players: tuple[PlayerState, ...]
     branches: tuple[Branch, ...]
     winner_pids: tuple[int, ...] = ()  # GAME_OVER 时非空；重连/旁观直接可读
+    # PEEK_PICK 中已补牌的玩家（补牌"同时亮开"：全部补完才批量发 PeekReplaced）
+    peek_done_pids: tuple[int, ...] = ()
 
 
 # ---------------------------------------------------------------- actions

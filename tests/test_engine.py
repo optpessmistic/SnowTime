@@ -86,16 +86,21 @@ def test_apply_is_pure():
     assert len(result.state.players[0].hand) == 9
 
 
-def test_all_committed_moves_to_resolve_and_reveals():
+def test_all_committed_reveals_and_auto_resolves():
+    """RESOLVE 是瞬时状态：最后一张牌落下即完成整回合结算（无 PEEK/RECOVER 时）。"""
+    from engine import FruitSpawned
+
     state = make_state(3)
     events = ()
     for pid in range(3):
+        # 每人出第一个合法动作 = 数字 1 → 三人同层混战
         result = apply_action(state, legal_actions(state, pid)[0])
         state, events = result.state, result.events
-    assert state.phase is Phase.RESOLVE
-    assert len(events) == 1
+    assert state.phase is Phase.COMMIT
+    assert state.round_no == 2
     assert isinstance(events[0], CardsRevealed)
     assert sorted(p.pid for p in events[0].plays) == [0, 1, 2]
+    assert isinstance(events[-1], FruitSpawned)  # 收尾为下一回合生果
 
 
 def test_noncommit_action_illegal_in_commit_phase():
@@ -105,11 +110,3 @@ def test_noncommit_action_illegal_in_commit_phase():
     state = make_state()
     with pytest.raises(IllegalAction):
         apply_action(state, PeekReplace(pid=0, card=Card(kind=CardKind.NUMBER, value=1)))
-
-
-def test_resolve_phase_not_implemented_yet():
-    state = make_state(3)
-    for pid in range(3):
-        state = apply_action(state, legal_actions(state, pid)[0]).state
-    with pytest.raises(NotImplementedError):
-        apply_action(state, CommitCard(pid=0, card=Card(kind=CardKind.WIPE)))
