@@ -137,6 +137,10 @@ def menu_page() -> None:
                     f"&seed={_random.randrange(1_000_000)}"
                 ),
             ).props("size=lg color=primary")
+            ui.button(
+                "联机对战" if lang == "zh" else "Online play",
+                on_click=lambda: ui.navigate.to("/online"),
+            ).props("size=lg color=secondary")
             ui.button(T("language"), on_click=switch_lang).props("flat")
         with ui.expansion(T("rules"), icon="menu_book").classes("w-[26rem] mt-4"):
             ui.markdown(T("rules_md"))
@@ -378,6 +382,10 @@ def game_page(players: int = 3, difficulty: str = "normal", seed: int = 0) -> No
     if initial:
         log_box.push(("初始果实  " if lang == "zh" else "Initial fruit  ") + initial)
 
+
+# 放在文件末尾：ui.online 反过来要用本模块的 board_svg / COLORS。
+# 必须用 `from ... import ... as`，`import ui.online` 会把 nicegui 的 ui 覆盖掉。
+from ui import online as _online_pages  # noqa: E402,F401
 
 if __name__ in {"__main__", "__mp_main__"}:
     ui.run(

@@ -7,6 +7,7 @@
   PEEK_PICK 阶段只有 peek_done_pids 里玩家的补牌未亮（首轮亮牌已公开）。
 
 Bot 实现约定：绝不直接读取隐藏的 committed——需要时用 hidden_pool 采样/估计。
+可见性判定统一来自 engine.visibility（与联机服务端的视角过滤同源）。
 """
 
 from __future__ import annotations
@@ -14,7 +15,10 @@ from __future__ import annotations
 import random
 from abc import ABC, abstractmethod
 
-from engine import Action, Card, GameState, Phase, PlayerState
+from engine import Action, Card, GameState, PlayerState
+from engine.visibility import committed_is_hidden
+
+__all__ = ["Bot", "committed_is_hidden", "hidden_pool"]
 
 
 class Bot(ABC):
@@ -27,17 +31,6 @@ class Bot(ABC):
     @abstractmethod
     def choose(self, state: GameState) -> Action:
         """从 legal_actions(state, self.pid) 中选一个动作。"""
-
-
-def committed_is_hidden(state: GameState, player: PlayerState) -> bool:
-    """player 的暗出牌对其他玩家是否仍是秘密。"""
-    if player.committed is None:
-        return False
-    if state.phase is Phase.COMMIT:
-        return True  # 尚未亮牌
-    if state.phase is Phase.PEEK_PICK:
-        return player.pid in state.peek_done_pids  # 补牌未"同时亮开"
-    return False  # RECOVER_PICK / GAME_OVER：全部已亮
 
 
 def hidden_pool(player: PlayerState) -> list[Card]:
