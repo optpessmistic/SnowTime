@@ -43,6 +43,8 @@ class Card(BaseModel):
     def _value_iff_number(self) -> Card:
         if (self.kind is CardKind.NUMBER) != (self.value is not None):
             raise ValueError("value 当且仅当 kind=NUMBER 时提供")
+        if self.kind is CardKind.NUMBER and self.value is not None and self.value <= 0:
+            raise ValueError("数字牌 value 必须为正整数")
         return self
 
 
@@ -59,19 +61,19 @@ class Phase(StrEnum):
 class Branch(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    height: int  # 1 = 最低层
-    fruit: int = 0  # 当前果实数；由每回合 2d6 生果，7 层永不生果
+    height: int = Field(gt=0)  # 1 = 最低层
+    fruit: int = Field(default=0, ge=0)  # 当前果实数；由每回合 2d6 生果
 
 
 class PlayerState(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    pid: int
+    pid: int = Field(ge=0)
     hand: tuple[Card, ...]
     discard: tuple[Card, ...] = ()  # 被击落/被弃的数字牌（RECOVER 的取回来源）
     removed: tuple[Card, ...] = ()  # 用掉的一次性特殊卡（PEEK/WIPE），永久移出
     committed: Card | None = None  # 本回合暗出的牌（服务端视角，对他人保密）
-    score: int = 0  # 积分轨位置
+    score: int = Field(default=0, ge=0)  # 积分轨位置
     # RECOVER_PICK 中选定的取回牌；None=未选，()=选了空集。牌本身仍在 discard，
     # 到 RESOLVE 的 A2 步才移动（state-machine.md 第 3 节），故不影响 10 张守恒。
     recover_pick: tuple[Card, ...] | None = None
@@ -81,36 +83,73 @@ class PlayerState(BaseModel):
 class BonusSpace(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    pos: int  # 积分轨格号
+    pos: int = Field(gt=0)  # 积分轨格号
     kind: PointKind  # 本回合得过该类型分才触发
-    amount: int  # 额外前进格数，不叠加、不连锁
+    amount: int = Field(gt=0)  # 额外前进格数，不叠加、不连锁
 
 
 class GameConfig(BaseModel):
-    model_config = ConfigDict(frozen=True)
+    # model_copy(update=...) 不会自行校验；作为其他模型的嵌套字段或经
+    # GameConfig.model_validate 再进入引擎时，必须重新检查所有不变量。
+    model_config = ConfigDict(frozen=True, revalidate_instances="always")
 
     num_players: int = Field(ge=3, le=5)
-    number_card_values: tuple[int, ...] = (1, 2, 3, 4, 5, 6, 7)  # [原作]
-    branch_heights: tuple[int, ...] = (1, 2, 3, 4, 5, 6, 7)  # [原作] 7 层
-    track_length: int = 20  # [设计] 原作轨长未考证到，公测调参
+    number_card_values: tuple[int, ...] = Field(
+        default=(1, 2, 3, 4, 5, 6, 7), min_length=1
+    )  # [原作]
+    branch_heights: tuple[int, ...] = Field(
+        default=(1, 2, 3, 4, 5, 6, 7), min_length=1
+    )  # [原作] 7 层
+    track_length: int = Field(default=20, gt=0)  # [设计] 原作轨长未考证到，公测调参
     bonus_spaces: tuple[BonusSpace, ...] = (  # [设计] 布局自定，机制为原作
         BonusSpace(pos=3, kind=PointKind.FRUIT, amount=1),
         BonusSpace(pos=7, kind=PointKind.BATTLE, amount=1),
         BonusSpace(pos=11, kind=PointKind.ENERGY, amount=2),
         BonusSpace(pos=15, kind=PointKind.BATTLE, amount=2),
     )
-    recover_max_cards: int = 2  # [原作] 至多取回 2 张；全在弃堆则必须全取
-    fruit_supply: int = 15  # [原作] 果实标记总数；耗尽不再补放 [设计]
-    fruit_dice: int = 2  # [原作] 每回合 2 颗
-    fruit_die_faces: int = 6  # [原作] d6，因此 7 层永不生果
+    recover_max_cards: int = Field(default=2, gt=0)  # [原作] 至多取回 2 张；全在弃堆则必须全取
+    fruit_supply: int = Field(default=15, gt=0)  # [原作] 果实标记总数
+    fruit_dice: int = Field(default=2, gt=0)  # [原作] 每回合 2 颗
+    fruit_die_faces: int = Field(default=6, gt=0)  # [原作] d6，因此 7 层永不生果
     seed: int = 0  # 果实骰 RNG 种子；同 seed + 同动作序列 = 同对局
+
+    @model_validator(mode="after")
+    def _validate_layout(self) -> GameConfig:
+        number_values = self.number_card_values
+        branch_heights = self.branch_heights
+
+        if any(value <= 0 for value in number_values):
+            raise ValueError("number_card_values 必须全部为正整数")
+        if len(set(number_values)) != len(number_values):
+            raise ValueError("number_card_values 不得重复")
+        if any(height <= 0 for height in branch_heights):
+            raise ValueError("branch_heights 必须全部为正整数")
+        if len(set(branch_heights)) != len(branch_heights):
+            raise ValueError("branch_heights 不得重复")
+        if set(number_values) != set(branch_heights):
+            raise ValueError("number_card_values 必须与 branch_heights 一一对应")
+        if self.recover_max_cards > len(number_values):
+            raise ValueError("recover_max_cards 不得超过数字牌数量")
+
+        fruit_positions = set(range(1, self.fruit_die_faces + 1))
+        missing_fruit_positions = fruit_positions.difference(branch_heights)
+        if missing_fruit_positions:
+            missing = ", ".join(str(pos) for pos in sorted(missing_fruit_positions))
+            raise ValueError(f"骰子可能产生不存在的树层: {missing}")
+
+        bonus_positions = [space.pos for space in self.bonus_spaces]
+        if len(set(bonus_positions)) != len(bonus_positions):
+            raise ValueError("bonus_spaces 的 pos 不得重复")
+        if any(pos >= self.track_length for pos in bonus_positions):
+            raise ValueError("bonus_spaces 的 pos 必须位于终点之前")
+        return self
 
 
 class GameState(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     config: GameConfig
-    round_no: int = 1
+    round_no: int = Field(default=1, ge=1)
     phase: Phase = Phase.COMMIT
     players: tuple[PlayerState, ...]
     branches: tuple[Branch, ...]
@@ -118,8 +157,35 @@ class GameState(BaseModel):
     # PEEK_PICK 中已补牌的玩家（补牌"同时亮开"：全部补完才批量发 PeekReplaced）
     peek_done_pids: tuple[int, ...] = ()
 
+    @model_validator(mode="after")
+    def _validate_shape(self) -> GameState:
+        expected_pids = tuple(range(self.config.num_players))
+        actual_pids = tuple(player.pid for player in self.players)
+        if actual_pids != expected_pids:
+            raise ValueError("players 必须按 pid 0..num_players-1 的座位序排列")
+
+        actual_heights = tuple(branch.height for branch in self.branches)
+        if actual_heights != self.config.branch_heights:
+            raise ValueError("branches 必须与 config.branch_heights 顺序一致")
+        if sum(branch.fruit for branch in self.branches) > self.config.fruit_supply:
+            raise ValueError("树上果实总数不得超过 fruit_supply")
+        if any(player.score > self.config.track_length for player in self.players):
+            raise ValueError("玩家分数不得超过 track_length")
+
+        valid_pids = set(expected_pids)
+        if len(set(self.winner_pids)) != len(self.winner_pids):
+            raise ValueError("winner_pids 不得重复")
+        if not set(self.winner_pids).issubset(valid_pids):
+            raise ValueError("winner_pids 包含不存在的玩家")
+        if len(set(self.peek_done_pids)) != len(self.peek_done_pids):
+            raise ValueError("peek_done_pids 不得重复")
+        if not set(self.peek_done_pids).issubset(valid_pids):
+            raise ValueError("peek_done_pids 包含不存在的玩家")
+        return self
+
 
 # ---------------------------------------------------------------- actions
+
 
 class CommitCard(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -154,12 +220,13 @@ Action = Annotated[CommitCard | PeekReplace | RecoverPick, Field(discriminator="
 
 # ---------------------------------------------------------------- events
 
+
 class FruitSpawned(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     type: Literal["fruit_spawned"] = "fruit_spawned"
-    rolls: tuple[int, ...]  # 骰面
-    placed: tuple[int, ...]  # 实际放置的层；受供给上限影响可能少于 rolls
+    rolls: tuple[int, ...]  # 实际掷出的骰面；骰子数量受回合开始时剩余供给限制
+    placed: tuple[int, ...]  # 实际放置的层；合法配置下与 rolls 一一对应
 
 
 class RevealedPlay(BaseModel):

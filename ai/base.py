@@ -33,7 +33,17 @@ class Bot(ABC):
         """从 legal_actions(state, self.pid) 中选一个动作。"""
 
 
+def _card_sort_key(card: Card) -> tuple[str, int]:
+    """牌集合的稳定顺序；不能让权威状态中的隐藏分区影响 Bot RNG。"""
+    return (card.kind.value, card.value if card.value is not None else -1)
+
+
 def hidden_pool(player: PlayerState) -> list[Card]:
-    """对手暗出牌的候选集合 = 其手牌 ∪ 暗出牌（旁观者只知并集，不知哪张被出）。"""
+    """对手暗出牌的候选集合，以只依赖公开集合的稳定顺序返回。
+
+    ``hand`` 的 tuple 顺序和真实 ``committed`` 所在位置都不是公开信息。若直接把
+    committed 追加到 hand 尾部，固定 RNG 会因真实暗牌不同而采到不同的确定化，
+    即使候选集合完全相同。
+    """
     assert player.committed is not None
-    return [*player.hand, player.committed]
+    return sorted((*player.hand, player.committed), key=_card_sort_key)

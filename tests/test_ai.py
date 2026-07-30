@@ -17,9 +17,7 @@ from tests.helpers import assert_conserved
 
 
 def drive_full_game(difficulty: str, seed: int = 0, **kwargs):
-    bots = {
-        pid: make_bot(difficulty, pid, seed=seed * 10 + pid, **kwargs) for pid in range(3)
-    }
+    bots = {pid: make_bot(difficulty, pid, seed=seed * 10 + pid, **kwargs) for pid in range(3)}
     state = new_game(GameConfig(num_players=3, seed=seed))
     for _ in range(5000):
         if state.phase is Phase.GAME_OVER:
@@ -73,9 +71,7 @@ def test_determinize_leaves_public_committed_alone():
     peek = CommitCard(pid=0, card=next(c for c in state.players[0].hand if c.kind is CardKind.PEEK))
     state = apply_action(state, peek).state
     for pid in (1, 2):
-        num_act = next(
-            a for a in legal_actions(state, pid) if a.card.kind is CardKind.NUMBER
-        )
+        num_act = next(a for a in legal_actions(state, pid) if a.card.kind is CardKind.NUMBER)
         state = apply_action(state, num_act).state
     assert state.phase is Phase.PEEK_PICK
     d = determinize(state, viewer=0, rng=random.Random(3))

@@ -31,6 +31,7 @@ from engine import (
     ScoreAdvanced,
     WipeScored,
 )
+from ui.config import load_server_settings
 from ui.i18n import card_name, describe_event
 from ui.i18n import t as _t
 from ui.session import GameSession
@@ -61,7 +62,12 @@ def _sorted_hand(cards) -> list[Card]:
     return sorted(cards, key=lambda c: (c.kind is not CardKind.NUMBER, c.value or 0, c.kind))
 
 
-def board_svg(fruits: dict[int, int], positions: dict[int, int]) -> str:
+def board_svg(
+    fruits: dict[int, int],
+    positions: dict[int, int],
+    *,
+    viewer_pid: int = 0,
+) -> str:
     w, h = 380, 560
     cx = w // 2
     parts = [
@@ -94,7 +100,7 @@ def board_svg(fruits: dict[int, int], positions: dict[int, int]) -> str:
         here = [pid for pid, lv in positions.items() if lv == level]
         for j, pid in enumerate(here):
             tx = cx + side * (100 - j * 30)
-            label = "★" if pid == 0 else str(pid)
+            label = "★" if pid == viewer_pid else str(pid)
             parts.append(
                 f'<circle cx="{tx}" cy="{y - 16}" r="13" fill="{COLORS[pid]}" '
                 'stroke="white" stroke-width="2"/>'
@@ -237,9 +243,7 @@ def game_page(players: int = 3, difficulty: str = "normal", seed: int = 0) -> No
             for card in _sorted_hand(me.hand):
                 style, text = card_face(card)
                 mode = (
-                    "cursor-pointer hover:-translate-y-1 transition"
-                    if clickable
-                    else "opacity-60"
+                    "cursor-pointer hover:-translate-y-1 transition" if clickable else "opacity-60"
                 )
                 classes = (
                     f"w-14 h-20 border-2 rounded-lg {style} flex items-center justify-center "
@@ -281,7 +285,9 @@ def game_page(players: int = 3, difficulty: str = "normal", seed: int = 0) -> No
             view["busy"] = True
             render_hand()
             try:
-                events = session.submit(action)
+                # Hard AI 的推演会占用数百毫秒；移出 NiceGUI 事件循环，避免
+                # 单机对局冻结同一进程中的所有联机页面。
+                events = await asyncio.to_thread(session.submit, action)
             except IllegalAction:
                 ui.notify(T("illegal"), type="warning")
                 view["busy"] = False
@@ -388,10 +394,17 @@ def game_page(players: int = 3, difficulty: str = "normal", seed: int = 0) -> No
 from ui import online as _online_pages  # noqa: E402,F401
 
 if __name__ in {"__main__", "__mp_main__"}:
+    settings = load_server_settings()
     ui.run(
         title="Snow Tree",
-        port=8080,
+        host=settings.host,
+        port=settings.port,
         reload=False,
         show=False,
-        storage_secret="snowgame-local-dev",
+        reconnect_timeout=settings.reconnect_timeout,
+        storage_secret=settings.storage_secret,
+        session_middleware_kwargs={
+            "https_only": settings.secure_cookies,
+            "same_site": "lax",
+        },
     )

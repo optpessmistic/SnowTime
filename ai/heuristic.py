@@ -62,8 +62,10 @@ class NormalBot(Bot):
         d = len(me.discard)
         if d == 0:
             return -1.0
-        take = d if d == len(state.config.number_card_values) else min(2, d)
-        thin_bonus = 0.4 * (10 - len(me.hand)) / 10
+        number_count = len(state.config.number_card_values)
+        take = d if d == number_count else min(state.config.recover_max_cards, d)
+        deck_size = number_count + 3  # NUMBER 套牌 + WIPE/PEEK/RECOVER
+        thin_bonus = 0.4 * (deck_size - len(me.hand)) / deck_size
         return 0.35 * take + thin_bonus - 0.15
 
     # -------------------------------------------------- 概率热图
@@ -120,26 +122,31 @@ class NormalBot(Bot):
             return 0.5 + stakes - W_ONCE
         raise AssertionError("RECOVER 由 _recover_value 处理")  # pragma: no cover
 
-    def _number_value(
-        self, v: int, probs: dict[int, list[float]], fruit: dict[int, int]
-    ) -> float:
+    def _number_value(self, v: int, probs: dict[int, list[float]], fruit: dict[int, int]) -> float:
         p_at = probs.get(v, [])
         p_above = probs.get(v + 1, [])
         p_below = probs.get(v - 1, [])
         alone = _prod(1 - p for p in p_at)
-        no_ambush = _prod(1 - p for p in p_above)
+        collision = 1 - alone
+        # 从高到低结算：恰有一名对手在紧邻上层时才会埋伏我方；0 人不会
+        # 攻击，2+ 人则先在上层混战并坠落。
+        survive_above = 1 - _prob_exactly_one(p_above)
         exp_melee = sum(p_at)
         exp_victims = sum(p_below)
-        p_lowest = (8 - v) / 7  # 越低越可能拿能量分（粗估）
+        levels = sorted(probs)
+        rank = levels.index(v) if v in levels else len(levels)
+        p_lowest = (len(levels) - rank) / len(levels) if levels else 0.0
 
-        value = alone * no_ambush * (fruit.get(v, 0) * W_FRUIT + W_ENERGY * p_lowest)
-        value += alone * exp_victims * W_BATTLE  # 埋伏收益（需独占本层）
-        value += (1 - alone) * (exp_melee * W_BATTLE - _loss(v))  # 混战净值
-        value -= alone * (1 - no_ambush) * _loss(v)  # 被埋伏白丢一张牌
+        value = alone * survive_above * (fruit.get(v, 0) * W_FRUIT + W_ENERGY * p_lowest)
+        value += alone * survive_above * exp_victims * W_BATTLE
+        # E[同层对手数] = Σp_i；碰撞概率只决定是否丢牌，不能再乘一次得分期望。
+        value += survive_above * exp_melee * W_BATTLE - collision * _loss(v)
+        value -= alone * (1 - survive_above) * _loss(v)
         return value
 
     def _pick_recover(self, actions: list[Action]) -> Action:
         """取回优先级：张数多 > 牌值高（高牌埋伏面广）。"""
+
         def key(a: Action) -> tuple[int, int]:
             assert isinstance(a, RecoverPick)
             return (len(a.cards), sum(c.value or 0 for c in a.cards))
@@ -152,3 +159,10 @@ def _prod(xs) -> float:
     for x in xs:
         out *= x
     return out
+
+
+def _prob_exactly_one(ps: list[float]) -> float:
+    """Independent Bernoulli approximation for exactly one opponent at a level."""
+    return sum(
+        p * _prod(1 - other for j, other in enumerate(ps) if j != i) for i, p in enumerate(ps)
+    )
