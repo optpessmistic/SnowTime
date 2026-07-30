@@ -21,6 +21,7 @@ htmlcov/
 .mypy_cache/
 
 # IDE
+.claude/
 .vscode/
 .idea/
 *.swp
