@@ -34,6 +34,7 @@ def scores(state):
 
 # ---------------------------------------------------------------- 战斗（Q1-Q4）
 
+
 def test_melee_two_players_both_fall_and_score():
     state = custom_state([{}, {}, {}])
     state, events = commit_all(state, {0: num(5), 1: num(5), 2: num(2)})
@@ -88,6 +89,7 @@ def test_ambush_preempts_melee_below():  # Q4
 
 # ---------------------------------------------------------------- 果实与能量
 
+
 def test_fruit_collect_and_energy():  # Q15/Q16
     state = custom_state([{}, {}, {}], fruit={3: 2})
     state, events = commit_all(state, {0: num(3), 1: num(7), 2: num(1)})
@@ -109,6 +111,7 @@ def test_uncollected_fruit_stays():  # Q15
 
 
 # ---------------------------------------------------------------- 特殊卡（Q5-Q13）
+
 
 def test_wipe_discards_all_numbers_and_scores():  # Q20
     state = custom_state([{}, {}, {}])
@@ -182,9 +185,7 @@ def test_recover_two_round_flow():  # Q10
 
 def test_recover_full_take_is_only_action():  # Q10 防锁死
     all_numbers = tuple(num(v) for v in range(1, 8))
-    state = custom_state(
-        [{"hand": (WIPE, PEEK, RECOVER), "discard": all_numbers}, {}, {}]
-    )
+    state = custom_state([{"hand": (WIPE, PEEK, RECOVER), "discard": all_numbers}, {}, {}])
     state, _ = commit_all(state, {0: RECOVER, 1: num(3), 2: num(5)})
     acts = legal_actions(state, 0)
     assert len(acts) == 1 and acts[0].cards == all_numbers
@@ -204,6 +205,7 @@ def test_recover_with_empty_discard_skips():  # Q11
 
 
 # ---------------------------------------------------------------- 胜利（Q19/Q21）
+
 
 def test_simultaneous_finish_is_shared_win():  # Q19
     state = custom_state([{"score": 19}, {"score": 19}, {}])
@@ -236,6 +238,7 @@ def test_earlier_step_wins_before_later_step():  # Q19：步骤有先后
 
 # ---------------------------------------------------------------- 奖励格
 
+
 def test_bonus_space_triggers_on_matching_kind():
     state = custom_state([{"score": 2}, {}, {}], fruit={3: 1})
     state, events = commit_all(state, {0: num(3), 1: num(7), 2: num(1)})
@@ -255,6 +258,7 @@ def test_bonus_space_needs_matching_kind():
 # ---------------------------------------------------------------- 非法动作拒绝
 # _is_legal 与 legal_actions 的等价性回归：合法侧由随机对局（test_props）覆盖，
 # 这里覆盖非法侧——每条对应 _is_legal 的一个拒绝分支。
+
 
 def _recover_pick_state():
     state = custom_state([{}, {}, {}])

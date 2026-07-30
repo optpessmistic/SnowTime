@@ -135,6 +135,7 @@ def card_name(card: Card, lang: str = "zh") -> str:
 
 def describe_event(e: Event, lang: str = "zh", names: dict[int, str] | None = None) -> str | None:
     """事件 → 一行日志文本；返回 None 表示不值得单独刷屏。"""
+
     def n(pid: int) -> str:
         return names[pid] if names else f"P{pid}"
 
@@ -160,9 +161,7 @@ def describe_event(e: Event, lang: str = "zh", names: dict[int, str] | None = No
             sep = "、" if zh else ", "
             got = sep.join(card_name(c, lang) for c in e.cards) or ("（无）" if zh else "(none)")
             return (
-                f"{n(e.pid)} 的治疗师取回：{got}"
-                if zh
-                else f"{n(e.pid)}'s Healer recovers: {got}"
+                f"{n(e.pid)} 的治疗师取回：{got}" if zh else f"{n(e.pid)}'s Healer recovers: {got}"
             )
         case WipeScored():
             return (

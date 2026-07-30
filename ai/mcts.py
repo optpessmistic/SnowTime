@@ -16,7 +16,7 @@ from __future__ import annotations
 import random
 import time
 
-from ai.base import Bot, committed_is_hidden, hidden_pool
+from ai.base import Bot, _card_sort_key, committed_is_hidden, hidden_pool
 from engine import (
     Action,
     GameState,
@@ -26,19 +26,36 @@ from engine import (
 )
 
 
-def determinize(state: GameState, viewer: int, rng: random.Random) -> GameState:
+def determinize(
+    state: GameState,
+    viewer: int,
+    rng: random.Random,
+    *,
+    chance_seed: int | None = None,
+    canonicalize_opponent_hands: bool = False,
+) -> GameState:
     """把 viewer 视角下的隐藏信息采样成具体值，返回完全信息局面。
 
     隐藏信息共两种，都要处理：
     - 对手"已暗出未亮"的牌：从其并集池均匀抽一张作为暗出牌，其余归手牌；
     - 对手"已选定未结算"的 recover_pick（RECOVER_PICK 阶段）：抹成 None，
       playout 中由随机策略重选——否则模拟会用上尚未亮出的真实选择。
-    viewer 自己的信息原样保留。产物满足 10 张守恒。
+    ``canonicalize_opponent_hands`` 供 Bot 模拟使用：把所有对手手牌规范为稳定
+    顺序，避免无规则意义的 tuple 顺序成为隐藏信道。默认关闭以保持独立调用
+    determinize 时“未涉及的玩家不变”的既有语义。viewer 自己的信息原样保留。
+    产物满足 10 张守恒。
+
+    ``chance_seed`` 仅供模拟使用：传入时替换权威对局 seed，使 rollout 不会预测
+    尚未公开的真实水果骰。省略时保持旧 API 语义，便于独立调用 determinize。
     """
     players = []
     for p in state.players:
         updates: dict = {}
         if p.pid != viewer:
+            # 手牌集合可由公开 discard/removed/committed 推导，tuple 顺序却不是
+            # 规则信息。所有对手手牌先规范化，随机策略才只依赖其公开集合。
+            if canonicalize_opponent_hands:
+                updates["hand"] = tuple(sorted(p.hand, key=_card_sort_key))
             if committed_is_hidden(state, p):
                 pool = hidden_pool(p)
                 guess = rng.choice(pool)
@@ -49,7 +66,10 @@ def determinize(state: GameState, viewer: int, rng: random.Random) -> GameState:
             if p.recover_pick is not None:
                 updates["recover_pick"] = None
         players.append(p.model_copy(update=updates) if updates else p)
-    return state.model_copy(update={"players": tuple(players)})
+    state_updates: dict = {"players": tuple(players)}
+    if chance_seed is not None:
+        state_updates["config"] = state.config.model_copy(update={"seed": chance_seed})
+    return state.model_copy(update=state_updates)
 
 
 def playout(
@@ -101,29 +121,63 @@ class HardBot(Bot):
         actions = legal_actions(state, self.pid)
         if len(actions) == 1:
             return actions[0]
-        deadline = (
-            time.perf_counter() + self.time_budget_ms / 1000 if self.time_budget_ms else None
-        )
+        deadline = time.perf_counter() + self.time_budget_ms / 1000 if self.time_budget_ms else None
         totals = [0.0] * len(actions)
         counts = [0] * len(actions)
         budget = self.playout_budget
-        # 轮转分配：时间截断时各候选样本量仍均衡
-        while budget > 0:
-            for i, action in enumerate(actions):
-                if budget <= 0 or (deadline is not None and time.perf_counter() >= deadline):
-                    budget = 0
+        scenarios: list[tuple[int, int, int]] = []
+
+        def scenario(sample_no: int) -> tuple[int, int, int]:
+            """同一 sample_no 的所有候选共用隐藏态、机会事件和 playout 随机流。"""
+            while len(scenarios) <= sample_no:
+                splitter = random.Random(self.rng.getrandbits(128))
+                scenarios.append(
+                    (
+                        splitter.getrandbits(128),  # hidden determinization
+                        splitter.getrandbits(128),  # simulated future fruit chance
+                        splitter.getrandbits(128),  # random playout policy
+                    )
+                )
+            return scenarios[sample_no]
+
+        def evaluate(action: Action, sample_no: int) -> float:
+            hidden_seed, chance_seed, playout_seed = scenario(sample_no)
+            full = determinize(
+                state,
+                self.pid,
+                random.Random(hidden_seed),
+                chance_seed=chance_seed,
+                canonicalize_opponent_hands=True,
+            )
+            nxt = apply_action(full, action).state
+            return playout(
+                nxt,
+                self.pid,
+                random.Random(playout_seed),
+                self.playout_rounds,
+            )
+
+        # 只提交完整批次：一个 scenario 必须供所有候选各评估一次。预算余数
+        # 直接舍去；若 deadline 在批次中途到达，该批结果整体丢弃，避免前序
+        # 候选凭未配对样本获得偏置。
+        batch_count = max(1, budget // len(actions))
+        for sample_no in range(batch_count):
+            batch: list[float] = []
+            for action in actions:
+                if deadline is not None and time.perf_counter() >= deadline:
+                    batch.clear()
                     break
-                full = determinize(state, self.pid, self.rng)
-                nxt = apply_action(full, action).state
-                totals[i] += playout(nxt, self.pid, self.rng, self.playout_rounds)
+                batch.append(evaluate(action, sample_no))
+            if not batch:
+                break
+            for i, value in enumerate(batch):
+                totals[i] += value
                 counts[i] += 1
-                budget -= 1
-        # 至少保证每个候选一次采样（极端时间截断下）
-        for i, action in enumerate(actions):
-            if counts[i] == 0:
-                full = determinize(state, self.pid, self.rng)
-                nxt = apply_action(full, action).state
-                totals[i] += playout(nxt, self.pid, self.rng, self.playout_rounds)
+
+        # 极端时间截断下仍保证一个完整的配对批次。
+        if counts[0] == 0:
+            for i, action in enumerate(actions):
+                totals[i] += evaluate(action, 0)
                 counts[i] = 1
         best = max(range(len(actions)), key=lambda i: totals[i] / counts[i])
         return actions[best]

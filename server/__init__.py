@@ -1,8 +1,16 @@
 """联机服务端：房间管理与按玩家视角的状态投影（服务端权威）。"""
 
 from server.rooms import (
+    DEFAULT_HOST_CLAIM_GRACE_SECONDS,
+    DEFAULT_MAX_LISTENERS,
+    DEFAULT_MAX_LOG_EVENTS,
+    DEFAULT_MAX_NO_PROGRESS_ROUNDS,
+    DEFAULT_MAX_ROOMS,
+    DEFAULT_ROOM_TTL_SECONDS,
     MAX_PLAYERS,
     MIN_PLAYERS,
+    ONLINE_SEED_BITS,
+    ROOM_CODE_LENGTH,
     Room,
     RoomError,
     RoomPhase,
@@ -13,14 +21,22 @@ from server.rooms import (
 from server.views import OpponentView, PlayerView, SelfView, project, project_spectator
 
 __all__ = [
+    "DEFAULT_HOST_CLAIM_GRACE_SECONDS",
+    "DEFAULT_MAX_LISTENERS",
+    "DEFAULT_MAX_LOG_EVENTS",
+    "DEFAULT_MAX_NO_PROGRESS_ROUNDS",
+    "DEFAULT_MAX_ROOMS",
+    "DEFAULT_ROOM_TTL_SECONDS",
     "MAX_PLAYERS",
     "MIN_PLAYERS",
+    "ONLINE_SEED_BITS",
     "OpponentView",
     "PlayerView",
     "Room",
     "RoomError",
     "RoomPhase",
     "RoomRegistry",
+    "ROOM_CODE_LENGTH",
     "Seat",
     "SelfView",
     "project",

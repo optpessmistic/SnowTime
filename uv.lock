@@ -1328,7 +1328,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
-    { name = "nicegui", specifier = ">=2.0" },
+    { name = "nicegui", specifier = ">=3.0,<4" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "python-socketio", specifier = ">=5.11" },
 ]
