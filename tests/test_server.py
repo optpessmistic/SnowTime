@@ -15,6 +15,7 @@ from server.rooms import IllegalAction
 
 # ---------------------------------------------------------------- 视角过滤
 
+
 def test_view_hides_opponent_hand_and_commit():
     state = new_game(GameConfig(num_players=3, seed=1))
     state = apply_action(state, legal_actions(state, 1)[2]).state  # p1 暗出
@@ -75,8 +76,8 @@ def test_spectator_sees_nobody_hidden_cards():
 def test_wire_payload_leaks_nothing_about_opponents():
     """报文级反作弊：玩家开 DevTools 看 WebSocket 也拿不到对手的暗牌。"""
     reg = RoomRegistry()
-    room, host = reg.create("A")
-    _, guest = reg.join(room.code, "B")
+    room, host = reg.create("A", connected=True)
+    _, guest = reg.join(room.code, "B", connected=True)
     room.add_bot(host.token)
     room.start(host.token, seed=99)
 
@@ -102,12 +103,13 @@ def test_view_provides_server_computed_legal_actions():
 
 # ---------------------------------------------------------------- 房间流程
 
+
 def make_room(humans=2, bots=1, difficulty="easy"):
     reg = RoomRegistry()
-    room, host = reg.create("房主", difficulty)
+    room, host = reg.create("房主", difficulty, connected=True)
     tokens = [host.token]
     for i in range(humans - 1):
-        _, seat = reg.join(room.code, f"玩家{i + 2}")
+        _, seat = reg.join(room.code, f"玩家{i + 2}", connected=True)
         tokens.append(seat.token)
     for _ in range(bots):
         room.add_bot(host.token)

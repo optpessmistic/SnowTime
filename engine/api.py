@@ -54,9 +54,13 @@ class ApplyResult(BaseModel):
 
 # ---------------------------------------------------------------- 建局
 
+
 def new_game(config: GameConfig) -> GameState:
     """按配置建局。人手一套同构牌；首回合果实已生成（体现在 branches 上，
     建局无事件通道，后续回合的生果会发 FruitSpawned 事件）。"""
+    # Pydantic 的 model_copy(update=...) 是不校验的；在公共建局入口重新验证，
+    # 避免调用方把绕过字段校验的配置带进状态机。
+    config = GameConfig.model_validate(config)
     hand = tuple(
         [Card(kind=CardKind.NUMBER, value=v) for v in config.number_card_values]
         + [Card(kind=k) for k in (CardKind.WIPE, CardKind.PEEK, CardKind.RECOVER)]
@@ -71,13 +75,15 @@ def _spawn_fruit(
     config: GameConfig, branches: tuple[Branch, ...], round_no: int
 ) -> tuple[tuple[Branch, ...], FruitSpawned]:
     """生果（state-machine.md 第 3 节末）。RNG 只由 seed+round_no 决定，
-    保证同 seed 同动作序列 = 同对局。骰值升序放置，供给不足时低层优先。"""
-    rng = random.Random(f"{config.seed}:{round_no}")
-    rolls = sorted(rng.randint(1, config.fruit_die_faces) for _ in range(config.fruit_dice))
+    保证同 seed 同动作序列 = 同对局。先按剩余供给缩减骰子数量，再实际掷骰。"""
     fruit = {b.height: b.fruit for b in branches}
+    remaining_supply = max(config.fruit_supply - sum(fruit.values()), 0)
+    roll_count = min(config.fruit_dice, remaining_supply)
+    rng = random.Random(f"{config.seed}:{round_no}")
+    rolls = sorted(rng.randint(1, config.fruit_die_faces) for _ in range(roll_count))
     placed: list[int] = []
     for r in rolls:
-        if sum(fruit.values()) < config.fruit_supply and r in fruit:
+        if r in fruit:
             fruit[r] += 1
             placed.append(r)
     new_branches = tuple(Branch(height=b.height, fruit=fruit[b.height]) for b in branches)
@@ -85,6 +91,7 @@ def _spawn_fruit(
 
 
 # ---------------------------------------------------------------- 合法动作
+
 
 def legal_actions(state: GameState, pid: int) -> list[Action]:
     """pid 当前可执行的全部动作（见 state-machine.md 第 2 节）。
@@ -139,6 +146,7 @@ def _distinct(hand: tuple[Card, ...]) -> list[Card]:
 
 # ---------------------------------------------------------------- 执行动作
 
+
 def apply_action(state: GameState, action: Action) -> ApplyResult:
     """纯函数：校验并执行动作，返回 (新状态, 事件列表)，绝不修改入参。"""
     if isinstance(action, RecoverPick):  # 选牌集合无序，先规范化
@@ -166,9 +174,7 @@ def _is_legal(state: GameState, action: Action) -> bool:
         return False
     if isinstance(action, CommitCard):
         return (
-            state.phase is Phase.COMMIT
-            and player.committed is None
-            and action.card in player.hand
+            state.phase is Phase.COMMIT and player.committed is None and action.card in player.hand
         )
     if isinstance(action, PeekReplace):
         return (
@@ -207,9 +213,7 @@ def _apply_commit(state: GameState, action: CommitCard) -> ApplyResult:
 
     # 全员出牌 → 亮牌，然后分流（state-machine.md 第 1 节）
     events: list[Event] = [
-        CardsRevealed(
-            plays=tuple(RevealedPlay(pid=p.pid, card=p.committed) for p in state.players)
-        )
+        CardsRevealed(plays=tuple(RevealedPlay(pid=p.pid, card=p.committed) for p in state.players))
     ]
     if _pending_peek(state):
         state = state.model_copy(update={"phase": Phase.PEEK_PICK})
@@ -267,21 +271,18 @@ def _apply_recover_pick(state: GameState, action: RecoverPick) -> ApplyResult:
 
 
 def _pending_peek(state: GameState) -> bool:
-    return any(
-        p.committed is not None and p.committed.kind is CardKind.PEEK for p in state.players
-    )
+    return any(p.committed is not None and p.committed.kind is CardKind.PEEK for p in state.players)
 
 
 def _pending_recover(state: GameState) -> bool:
     return any(
-        p.committed is not None
-        and p.committed.kind is CardKind.RECOVER
-        and p.recover_pick is None
+        p.committed is not None and p.committed.kind is CardKind.RECOVER and p.recover_pick is None
         for p in state.players
     )
 
 
 # ---------------------------------------------------------------- RESOLVE
+
 
 class _W:
     """resolve 工作区：单个玩家的可变副本，结束时一次性回写 PlayerState。"""
@@ -343,12 +344,14 @@ def _resolve(state: GameState, events: list[Event]) -> GameState:
 
     # ---- A3 WIPE：全体 wiper 得分是一个最小结算步骤 ----
     wipers = [
-        pid for pid in order
+        pid
+        for pid in order
         if ws[pid].committed is not None and ws[pid].committed.kind is CardKind.WIPE
     ]
     if wipers:
         wiped = [
-            pid for pid in order
+            pid
+            for pid in order
             if ws[pid].committed is not None and ws[pid].committed.kind is CardKind.NUMBER
         ]
         for pid in wiped:
@@ -462,6 +465,7 @@ def _resolve(state: GameState, events: list[Event]) -> GameState:
 
 
 # ---------------------------------------------------------------- 工具
+
 
 def _get_player(state: GameState, pid: int) -> PlayerState:
     for p in state.players:
