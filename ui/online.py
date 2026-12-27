@@ -31,10 +31,6 @@ from ui.theme import apply_theme, current_language
 from ui.widgets import hand_controls, score_row
 
 
-def T(key: str, **kw) -> str:
-    return _t(current_language(), key, **kw)
-
-
 def my_token(code: str) -> str | None:
     """座位令牌存 storage.tab（每标签页独立，刷新保留）。
 
@@ -51,11 +47,14 @@ def remember_token(code: str, token: str) -> None:
 
 
 @ui.page("/online")
-async def lobby_page() -> None:
-    await ui.context.client.connected()  # storage.tab 需要连接建立后才可用
+def lobby_page() -> None:
+    # Render before the socket opens. Only click handlers access the tab's seat tokens.
     lang = current_language()
     apply_theme(lang)
     nickname = app.storage.user.get("nickname", "")
+
+    def T(key: str, **kw) -> str:
+        return _t(lang, key, **kw)
 
     def create() -> None:
         name = (name_input.value or "").strip() or _t(lang, "default_player")
@@ -123,9 +122,22 @@ async def lobby_page() -> None:
 
 @ui.page("/room/{code}")
 async def room_page(code: str) -> None:
-    await ui.context.client.connected()
     lang = current_language()
     apply_theme(lang)
+    client = ui.context.client
+
+    def T(key: str, **kw) -> str:
+        # A room change can be dispatched from a different player's request context.
+        return _t(lang, key, **kw)
+
+    with ui.column().classes("snow-page items-center justify-center") as loading:
+        ui.spinner(size="2rem", color="white")
+        ui.label(T("connecting_room")).classes("snow-heading text-lg")
+    await client.connected()
+    # Link previews and interrupted navigations can leave without opening a socket.
+    if client.is_deleted or not client.has_socket_connection:
+        return
+    loading.delete()
     code = code.upper()
     try:
         room = registry.get(code)
@@ -139,7 +151,6 @@ async def room_page(code: str) -> None:
     token = my_token(code)
     if token is not None and not any(s.token == token for s in room.seats):
         token = None  # 被移除/过期的令牌不能靠刷新自动占回座位
-    client = ui.context.client
     event_loop = asyncio.get_running_loop()
     busy = {"v": False}
     render_pending = {"v": False}
@@ -165,8 +176,18 @@ async def room_page(code: str) -> None:
         return host is not None and not host.connected
 
     async def copy_invite() -> None:
-        await ui.run_javascript("navigator.clipboard.writeText(window.location.href)")
-        ui.notify(T("copied"), type="positive")
+        try:
+            copied = await ui.run_javascript(
+                "return navigator.clipboard?.writeText(location.origin + location.pathname)"
+                ".then(() => true, () => false) ?? false",
+                timeout=8,
+            )
+        except TimeoutError:
+            copied = False
+        ui.notify(
+            T("copied" if copied else "copy_manually"),
+            type="positive" if copied else "info",
+        )
 
     def render_lobby() -> None:
         body.clear()
