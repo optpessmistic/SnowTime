@@ -32,6 +32,7 @@ from engine import (
     legal_actions,
     new_game,
 )
+from server.chat import CHAT_COOLDOWN, MAX_CHAT_LENGTH, ChatInbox, ChatListener, ChatMessage
 from server.views import PlayerView, project, project_spectator
 
 MIN_PLAYERS, MAX_PLAYERS = 3, 5
@@ -57,6 +58,10 @@ class RoomError(Exception):
     """房间层面的操作错误（区别于引擎的 IllegalAction）。"""
 
 
+class ChatCooldown(RoomError):
+    """该座位刚发过消息，请稍后发送。"""
+
+
 class RoomPhase(StrEnum):
     LOBBY = "lobby"  # 等人 / 配置中
     PLAYING = "playing"
@@ -70,6 +75,7 @@ class Seat:
     token: str
     is_bot: bool = False
     connected: bool = False
+    _chat: ChatInbox = field(default_factory=ChatInbox, init=False, repr=False, compare=False)
 
 
 @dataclass
@@ -81,6 +87,9 @@ class Room:
     phase: RoomPhase = RoomPhase.LOBBY
     state: GameState | None = None
     log: list[Event] = field(default_factory=list)
+    _game_id: int = field(default=0, init=False)
+    _round_events: list[Event] = field(default_factory=list, init=False, repr=False)
+    _completed_round: tuple[Event, ...] = field(default=(), init=False, repr=False)
     max_log_events: int = DEFAULT_MAX_LOG_EVENTS
     max_listeners: int = DEFAULT_MAX_LISTENERS
     max_no_progress_rounds: int | None = DEFAULT_MAX_NO_PROGRESS_ROUNDS
@@ -143,6 +152,15 @@ class Room:
                 return project_spectator(state)
             return project(state, seat.pid)
 
+    def table_snapshot(self, token: str | None) -> tuple[int, PlayerView | None, tuple[Event, ...]]:
+        """Take a consistent view and the last fully resolved public event batch.
+
+        A round may span multiple observer/healer decisions. Keep its events separate
+        from the size-limited log, never exposing a pending private selection.
+        """
+        with self._lock:
+            return self._game_id, self.view_for(token), self._completed_round
+
     def is_expired(self, now: float, ttl_seconds: float) -> bool:
         """返回房间是否超过空闲 TTL；调用方负责从注册表中移除。"""
         with self._lock:
@@ -188,6 +206,53 @@ class Room:
                 except Exception:  # noqa: BLE001 — 单个客户端异常不能拖垮房间
                     if cb in self._listeners:
                         self._listeners.remove(cb)
+
+    # ---------------------------------------------------------------- 房间聊天
+
+    def _chat_seat(self, token: str) -> Seat:
+        self._ensure_open()
+        seat = self.seat_of(token)
+        if seat.is_bot:
+            raise RoomError("仅真人玩家可以使用聊天")
+        return seat
+
+    def subscribe_chat(
+        self, token: str, callback: ChatListener
+    ) -> tuple[tuple[ChatMessage, ...], Callable[[], None]]:
+        """原子获取入座后的聊天记录并订阅增量；刷新页面不会遗漏或重复消息。"""
+        with self._lock:
+            inbox = self._chat_seat(token)._chat
+            if sum(len(s._chat.listeners) for s in self.seats) >= self.max_listeners:
+                raise RoomError("聊天连接数已达上限")
+            key = object()
+            inbox.listeners[key] = callback
+            history = tuple(inbox.history)
+
+        def unsubscribe() -> None:
+            with self._lock:
+                inbox.listeners.pop(key, None)
+
+        return history, unsubscribe
+
+    def send_chat(self, token: str, text: str) -> None:
+        """聊天与对局事件分开广播，发送消息不会触发整桌重绘或重置选牌。"""
+        with self._lock:
+            sender = self._chat_seat(token)
+            if not sender.connected:
+                raise RoomError("请先连接房间")
+            if not isinstance(text, str) or len(text) > MAX_CHAT_LENGTH:
+                raise RoomError(f"消息不能超过 {MAX_CHAT_LENGTH} 字")
+            text = " ".join(text.split())
+            if not text or any(not c.isprintable() and c != "\u200d" for c in text):
+                raise RoomError("请输入有效消息")
+            now = self._clock()
+            last = sender._chat.last_sent_at
+            if last is not None and now - last < CHAT_COOLDOWN:
+                raise ChatCooldown("发送太快，请稍后再试")
+            sender._chat.last_sent_at = now
+            self._touch()
+            for seat in self.humans:
+                seat._chat.publish(ChatMessage(sender.pid, sender.name, text, seat is sender))
 
     # ---------------------------------------------------------------- 变更
 
@@ -246,6 +311,7 @@ class Room:
             if target.token == self.host_token:
                 raise RoomError("房主不能移除自己")
             self.seats.remove(target)
+            target._chat.publish(None)
             self._connections.pop(target.token, None)
             self._disconnected_at.pop(target.token, None)
             for i, s in enumerate(self.seats):
@@ -286,6 +352,7 @@ class Room:
                 bot_master_seed = _domain_seed(seed, "bots")
             self._bot_master_seed = bot_master_seed
             self.state = new_game(GameConfig(num_players=len(self.seats), seed=game_seed))
+            self._game_id += 1
             self._bots = {
                 s.pid: make_bot(
                     self.difficulty,
@@ -322,6 +389,10 @@ class Room:
             events = list(result.events)
             events.extend(self._drive_bots())
             self._record_events(events)
+            self._round_events.extend(events)
+            if self.state.round_no != before_round or self.state.phase is Phase.GAME_OVER:
+                self._completed_round = tuple(self._round_events)
+                self._round_events.clear()
             self._update_progress(before_round, before_score)
             if self.state.phase is Phase.GAME_OVER:
                 self.phase = RoomPhase.FINISHED
@@ -456,6 +527,8 @@ class Room:
     def _reset_to_lobby(self) -> None:
         self.phase = RoomPhase.LOBBY
         self.state = None
+        self._round_events.clear()
+        self._completed_round = ()
         self.log.clear()
         self._bots.clear()
         self._bot_master_seed = None
@@ -472,9 +545,13 @@ class Room:
         listeners = tuple(self._listeners)
         self._closed = True
         self.state = None
+        self._round_events.clear()
+        self._completed_round = ()
         self.log.clear()
         self._bots.clear()
         self._listeners.clear()
+        for seat in self.seats:
+            seat._chat.publish(None)
         self._connections.clear()
         self._disconnected_at.clear()
         self._bot_master_seed = None

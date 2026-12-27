@@ -1,0 +1,69 @@
+/* The trigger stays available while the board, hand and score panel update. */
+.snow-chat-open.q-btn {
+    position: fixed;
+    z-index: 20;
+    top: max(18px, env(safe-area-inset-top));
+    right: max(3vw, 14px);
+    color: var(--ivory);
+    background: #0b243bdf;
+    border-color: #ead19a9e;
+    box-shadow: 0 4px 15px #02132f45;
+}
+.snow-chat-open .q-btn__content { gap: 7px; }
+.snow-chat-panel.q-card {
+    width: min(430px, 94vw);
+    max-width: 100%;
+    padding: 18px;
+    gap: 10px;
+    flex-wrap: nowrap;
+}
+.snow-chat-scroll {
+    display: flex;
+    flex-direction: column-reverse;
+    width: 100%;
+    height: clamp(110px, 44dvh, 390px);
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: #ccdfe994;
+    border-radius: 13px;
+}
+.snow-chat-list {
+    width: 100%;
+    gap: 12px;
+    flex: none;
+    padding: 12px;
+    flex-wrap: nowrap;
+}
+.snow-chat-empty {
+    align-self: center;
+    color: #385a70;
+    padding-block: 24px;
+}
+.snow-chat-line {
+    max-width: 88%;
+    gap: 3px;
+    align-items: flex-start;
+    overflow-wrap: anywhere;
+}
+.snow-chat-author { color: #3a586e; font-size: 12px; }
+.snow-chat-body {
+    max-width: 100%;
+    padding: 8px 12px;
+    border-radius: 4px 14px 14px;
+    background: #fffefa;
+    box-shadow: 0 2px 6px #123c5810;
+    line-height: 1.6;
+}
+.snow-chat-self { align-self: flex-end; align-items: flex-end; }
+.snow-chat-self .snow-chat-body {
+    border-radius: 14px 4px 14px 14px;
+    background: #18625f;
+    color: white;
+}
+@media (max-width: 760px) {
+    .snow-chat-open.q-btn { width: 40px; min-height: 40px; padding: 0; }
+    .snow-chat-caption { display: none; }
+    .snow-chat-panel.q-card { padding: 14px; }
+    .snow-chat-panel input { font-size: 16px; }
+}

@@ -4,7 +4,8 @@ from collections.abc import Callable, Iterable, Mapping
 
 from nicegui import ui
 
-from engine import Card, CardKind, CommitCard, PeekReplace
+from engine import Card, CardKind, CommitCard, PeekReplace, Phase
+from server import PlayerView
 from ui.components import COLORS, _sorted_hand, card_face
 from ui.i18n import card_name, t
 
@@ -24,13 +25,16 @@ def score_row(
     *,
     shown: Card | None,
     lang: str,
+    gain: int = 0,
 ) -> None:
     color = COLORS[pid % len(COLORS)]
-    with ui.element("div").classes("snow-score-row"):
+    with ui.element("div").classes("snow-score-row") as row:
+        if gain:
+            row.classes("snow-score-row--gain")
         ui.badge(f"P{pid + 1}", color=color).classes("snow-player")
         ui.label(name).classes("truncate text-sm font-semibold")
         play = card_name(shown, lang) if shown else ""
-        ui.label(play).classes("snow-play")
+        ui.label(f"+{gain}" if gain else play).classes("snow-play")
         ui.linear_progress(
             value=min(1, score / target),
             color=color,
@@ -51,6 +55,41 @@ def rules_button(lang: str) -> None:
     ui.button(t(lang, "rules"), icon="menu_book", on_click=dialog.open).props(
         "flat no-caps color=white"
     ).classes("snow-glass")
+
+
+def _observer_cards(view: PlayerView) -> tuple[tuple[int, Card], ...]:
+    """Only the first reveal is public until every Observer has chosen a new card."""
+    if view.phase is not Phase.PEEK_PICK or not view.my_actions:
+        return ()
+    # A hidden card during PEEK_PICK is another Observer's replacement. Continue
+    # showing the original Observer, even when reconnecting after that player acted.
+    return tuple(
+        (opp.pid, opp.committed_card or Card(kind=CardKind.PEEK))
+        for opp in view.opponents
+        if opp.has_committed
+    )
+
+
+def observer_notice(view: PlayerView, names: Mapping[int, str], lang: str) -> None:
+    """Keep the public cards and Blizzard warning beside the replacement controls."""
+    cards = _observer_cards(view)
+    if not cards:
+        return
+    wipers = [f"P{pid + 1}" for pid, card in cards if card.kind is CardKind.WIPE]
+    with ui.element("div").classes("snow-observer").props("role=status aria-live=polite") as panel:
+        if wipers:
+            panel.classes("snow-observer--wipe")
+            players = ("、" if lang == "zh" else ", ").join(wipers)
+            with ui.element("div").classes("snow-observer__warning"):
+                ui.icon("ac_unit").props("aria-hidden=true")
+                ui.label(t(lang, "peek_blizzard", players=players))
+        with ui.element("div").classes("snow-observer__cards"):
+            for pid, card in cards:
+                player = f"P{pid + 1} {names.get(pid, '')}".rstrip()
+                label = ui.label(f"{player} · {card_name(card, lang)}")
+                label.classes("snow-observer__card")
+                if card.kind is CardKind.WIPE:
+                    label.classes("snow-observer__card--wipe")
 
 
 def hand_controls(

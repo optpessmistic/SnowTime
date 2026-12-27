@@ -87,6 +87,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "peek_help": "亮牌后再选择一张手牌替换",
         "recover_help": "从自己的弃堆取回数字牌",
         "peek_title": "观察者：看完亮牌后，改出一张",
+        "peek_blizzard": "{players} 已亮出暴风雪。你换出的数字牌也会被扫落！",
         "recover_title": "治疗师：选择取回的牌（最多 {limit} 张）",
         "recover_all_hint": "全部数字牌都在弃堆：必须全部取回",
         "recover_empty": "弃堆没有你的牌，本回合等于跳过",
@@ -197,6 +198,9 @@ TEXTS: dict[str, dict[str, str]] = {
         "peek_help": "After the reveal, replace this with another card",
         "recover_help": "Recover number cards from your discard",
         "peek_title": "Observer: pick a replacement after the reveal",
+        "peek_blizzard": (
+            "Blizzard revealed by {players}. Any number card you play will be swept away!"
+        ),
         "recover_title": "Healer: choose cards to take back (up to {limit})",
         "recover_all_hint": "All your numbers are discarded: you must take them all",
         "recover_empty": "Your discard is empty — this round is a pass",

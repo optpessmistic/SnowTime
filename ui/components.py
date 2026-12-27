@@ -5,8 +5,12 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from hashlib import sha1
 from html import escape
+from typing import TYPE_CHECKING
 
 from engine import Card, CardKind
+
+if TYPE_CHECKING:
+    from ui.playback import RoundFrame
 
 # Dark enough for small white marker text, and distinguishable beyond hue by
 # the permanent P1..P5 labels rendered on every pawn.
@@ -115,6 +119,7 @@ def board_svg(
     title: str | None = None,
     desc: str | None = None,
     player_labels: Mapping[int, str] | None = None,
+    frame: RoundFrame | None = None,
 ) -> str:
     """Overlay live, accessible game pieces on the illustrated seven-branch tree."""
     language = "en" if lang.lower().startswith("en") else "zh"
@@ -133,6 +138,11 @@ def board_svg(
         f'<title id="t{key}">{escape(title_text)}</title>',
         f'<desc id="d{key}">{escape(desc_text)}</desc>',
     ]
+    if frame:
+        # Keep departing pieces for just their exit animation. The accessible
+        # board description above already reflects the new logical position.
+        positions = positions | frame.falling
+        fruits = fruits | frame.harvesting
     for level, y in enumerate(_BRANCH_Y, 1):
         x = 88 if level % 2 else 1034
         center = 335 if level % 2 else 787
@@ -149,6 +159,13 @@ def board_svg(
         occupants = sorted(pid for pid, height in positions.items() if height == level)
         count = max(0, int(fruits.get(level, 0)))
         if count:
+            effect = ""
+            if frame and level in frame.harvesting:
+                effect = "snow-harvest"
+            elif frame and level in frame.spawning:
+                effect = "snow-sprout"
+            if effect:
+                parts.append(f'<g class="{effect}">')
             # Keep fruit below occupied branches; high counts use a compact counter.
             fy = 64 if occupants else -29
             shown = count if count <= 3 else 1
@@ -167,15 +184,32 @@ def board_svg(
                     f'<text x="{center + 65}" y="{fy + 24}" font-size="65" fill="#fff8e2" '
                     f'stroke="#122f44" stroke-width="20" paint-order="stroke">×{count}</text>'
                 )
+            if effect:
+                parts.append("</g>")
         for index, pid in enumerate(occupants):
             px = center + (index - (len(occupants) - 1) / 2) * 84
             label = escape(_player_name(pid, player_labels))
             rim = "#ffd079" if pid == viewer_pid else "#f2fbff"
+            motion = ""
+            if frame and pid in frame.falling:
+                motion = "snow-fall"
+            elif frame and pid in frame.arriving:
+                motion = "snow-land"
+            if motion:
+                parts.append(f'<g class="{motion}">')
             parts.append(
                 f'<g role="group" aria-label="{label}" transform="translate({px} -54)" '
                 f'class="snow-pawn"><title>{label}</title>'
                 f'<circle r="39" stroke="{rim}" stroke-width="6" fill="{_player_color(pid)}"/>'
                 f'<text y="14" fill="white" font-size="40">P{pid + 1}</text></g>'
             )
+            if motion:
+                parts.append("</g>")
+            if frame and frame.gains.get(pid):
+                parts.append(
+                    f'<g class="snow-rise"><text x="{px}" y="-119" font-size="64" '
+                    f'fill="#fff2a3" stroke="#152e47" stroke-width="14" paint-order="stroke">'
+                    f"+{frame.gains[pid]}</text></g>"
+                )
         parts.append("</g>")
     return "".join(parts) + "</svg>"

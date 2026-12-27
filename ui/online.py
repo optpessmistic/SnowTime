@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import asyncio
 
-from nicegui import app, ui
+from nicegui import app, background_tasks, ui
 
-from engine import CardKind, IllegalAction, Phase
+from engine import Card, CardKind, Event, IllegalAction, Phase
 from server import (
     MAX_NICKNAME_LENGTH,
     ROOM_CODE_LENGTH,
@@ -23,12 +23,14 @@ from server import (
     RoomPhase,
     registry,
 )
+from ui.chat import mount_room_chat
 from ui.components import COLORS, board_svg
 from ui.i18n import describe_event
 from ui.i18n import t as _t
 from ui.online_lifecycle import RoomConnection, same_pending_choice
+from ui.settlement import play_round
 from ui.theme import apply_theme, current_language
-from ui.widgets import hand_controls, score_row
+from ui.widgets import hand_controls, observer_notice, score_row
 
 
 def my_token(code: str) -> str | None:
@@ -155,10 +157,16 @@ async def room_page(code: str) -> None:
     busy = {"v": False}
     render_pending = {"v": False}
     last_game_view: PlayerView | None = None
+    last_game_id: int | None = None
+    animating = False
+    game_grid = None
 
     with ui.column().classes("snow-page items-center gap-4"):
-        header = ui.row().classes("snow-shell w-full justify-center items-center gap-3")
+        header = ui.row().classes(
+            "snow-shell snow-room-head w-full justify-center items-center gap-3"
+        )
         body = ui.column().classes("snow-shell w-full items-center gap-3")
+        mount_room_chat(room, token, lang)
 
     # ---------------------------------------------------------------- 大厅
 
@@ -191,7 +199,8 @@ async def room_page(code: str) -> None:
         )
 
     def render_lobby() -> None:
-        nonlocal last_game_view
+        nonlocal last_game_view, animating
+        animating = False
         last_game_view = None
         body.clear()
         with body:
@@ -303,15 +312,55 @@ async def room_page(code: str) -> None:
 
     # ---------------------------------------------------------------- 对局
 
+    async def animate(
+        slot: ui.column, before: PlayerView, events: tuple[Event, ...], names: dict[int, str]
+    ) -> None:
+        nonlocal animating
+        try:
+            with client:
+                await play_round(slot, before, events, names, lang)
+        finally:
+            # A lobby reset, closed room or deleted page invalidates the old slot.
+            if not slot.is_deleted and not client.is_deleted:
+                animating = False
+                render_from_event_loop()
+
     def render_game() -> None:
-        nonlocal last_game_view
-        view = room.view_for(token)
+        nonlocal last_game_view, last_game_id, animating, game_grid
+        game_id, view, completed = room.table_snapshot(token)
         if view is None:
+            return
+        if game_id != last_game_id:
+            last_game_id = game_id
+            last_game_view = None
+            animating = False
+        if animating:
+            return
+        before = last_game_view
+        if (
+            before is not None
+            and completed
+            and before.phase is not Phase.GAME_OVER
+            and (
+                view.round_no == before.round_no + 1
+                or (view.round_no == before.round_no and view.phase is Phase.GAME_OVER)
+            )
+        ):
+            last_game_view = view
+            animating = True
+            body.clear()
+            with body:
+                slot = ui.column().classes("w-full")
+            background_tasks.create(animate(slot, before, completed, seat_names()))
             return
         # Recreating the hand would erase the preview and drop clicks already in
         # flight to the old button IDs. Until the choice changes, only the other
         # seats' status and the host controls can change.
-        preserve_choice = same_pending_choice(last_game_view, view)
+        preserve_choice = (
+            game_grid is not None
+            and not game_grid.is_deleted
+            and same_pending_choice(last_game_view, view)
+        )
         last_game_view = view
         if preserve_choice:
             render_scores.refresh()
@@ -319,7 +368,7 @@ async def room_page(code: str) -> None:
             return
         body.clear()
         with body:
-            with ui.element("section").classes("snow-game-grid"):
+            with ui.element("section").classes("snow-game-grid") as game_grid:
                 fruits = {b.height: b.fruit for b in view.branches}
                 positions = board_positions(view)
                 with ui.column().classes("snow-board-panel"):
@@ -377,6 +426,10 @@ async def room_page(code: str) -> None:
         # (pid, 分数, 是否已出牌) —— "谁出过牌"是公开信息（看得见牌扣在桌上）
         rows = []
         shown = {opp.pid: opp.committed_card for opp in view.opponents}
+        if view.phase is Phase.PEEK_PICK:
+            for opp in view.opponents:
+                if opp.has_committed and opp.committed_card is None:
+                    shown[opp.pid] = Card(kind=CardKind.PEEK)
         if view.viewer_pid >= 0:
             if view.phase is not Phase.COMMIT:
                 shown[view.viewer_pid] = view.me.committed
@@ -450,6 +503,7 @@ async def room_page(code: str) -> None:
             with ui.row().classes("snow-status"):
                 ui.icon("touch_app")
                 ui.label(T("your_turn") if view.phase is Phase.COMMIT else _t(lang, "peek_title"))
+            observer_notice(view, seat_names(), lang)
             hand_controls(
                 lang,
                 view.me.hand,

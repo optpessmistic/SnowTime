@@ -386,6 +386,89 @@ body {
     .snow-card__name { font-size: clamp(9px, 2.9vw, 13px); }
     .snow-hint { font-size: 13px; }
 }
+/* The first reveal stays beside the hand while an Observer decides. */
+.snow-observer {
+    width: 100%; padding: 10px; border-radius: 12px;
+    background: #d6e6ec; color: #16364b; overflow-wrap: anywhere;
+}
+.snow-observer--wipe {
+    background: linear-gradient(110deg, #163a60, #16557b);
+    color: #f2fbff; box-shadow: inset 0 0 0 1px #a4ebff;
+}
+.snow-observer__warning {
+    display: flex; gap: 9px; font-weight: 700; align-items: center; line-height: 1.55;
+    margin: 0 0 8px; font-size: 14px;
+}
+.snow-observer__warning .q-icon { color: #b4eaff; font-size: 25px; }
+.snow-observer__cards { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.snow-observer__card {
+    color: var(--ink); font-size: 12px; padding: 4px 8px; background: #fff9ed;
+    border-radius: 8px; font-weight: 600; max-width: 100%;
+}
+.snow-observer__card--wipe { background: #bdefff; color: #103d6d; }
+
+/* Settlement: tell the same story on the tree, in the score track and in text. */
+.snow-replay .snow-action-tray { min-height: 210px; }
+.snow-step-count { color: #315670; font-weight: 700; font-variant-numeric: tabular-nums; }
+.snow-cue {
+    display: grid; width: 100%; gap: 6px; padding-top: 6px;
+    text-align: center; color: #17334a; animation: snow-cue-in .3s ease-out;
+}
+.snow-cue__title {
+    justify-content: center; align-items: center; gap: 7px;
+    font: 700 21px/1.4 var(--serif); color: #135c5a;
+}
+.snow-cue__line { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.snow-reveal { display: flex; justify-content: center; gap: 6px; margin: 2px auto; width: 100%; }
+.snow-mini {
+    background: linear-gradient(145deg, #fffefa, #f5e9ce); border: 1px solid #d8bb87;
+    border-radius: 10px; box-shadow: 0 3px 6px #10283b17; padding: 8px 2px;
+    flex: 1; max-width: 82px; min-width: 0; align-items: center; gap: 6px;
+    color: #17334a; font-size: clamp(11px, 2.8vw, 14px); font-weight: 700;
+    overflow-wrap: anywhere; animation: snow-flip .48s cubic-bezier(.2,.8,.3,1.1) both;
+}
+.snow-mini .q-badge { font-weight: 700; }
+.snow-score-row--gain {
+    border-radius: 6px; animation: snow-gold 1.2s ease-out both;
+}
+.snow-score-row--gain .snow-play { color: #845311; font-size: 18px; font-weight: 900; }
+.snow-score-row--gain .snow-points { animation: snow-pop .5s ease-out; }
+.snow-land, .snow-fall, .snow-harvest, .snow-sprout, .snow-rise {
+    transform-box: fill-box; transform-origin: center;
+}
+.snow-land { animation: snow-land .56s ease-out both; }
+.snow-fall { animation: snow-fall 1.12s ease-in both; }
+.snow-harvest { animation: snow-harvest .85s ease-out both; }
+.snow-sprout { animation: snow-pop .62s ease-out both; }
+.snow-rise { animation: snow-rise 1.1s ease-out both; }
+@keyframes snow-cue-in { from { opacity: .25; transform: translateY(8px); } }
+@keyframes snow-flip { from { opacity: .1; transform: perspective(350px) rotateY(-85deg); } }
+@keyframes snow-gold { 0%,55% { background: #ffe6a4; } to { background: #ffefcb; } }
+@keyframes snow-pop { 0% { transform: scale(.5); } 60% { transform: scale(1.18); } }
+@keyframes snow-land {
+    from { opacity: .25; transform: translateY(-125px) scale(.76); }
+    65% { transform: translateY(10px) scale(1.08); }
+}
+@keyframes snow-fall {
+    18% { transform: translateY(-26px) rotate(-14deg); }
+    58% { opacity: 1; }
+    to { opacity: 0; transform: translateY(295px) rotate(85deg) scale(.7); }
+}
+@keyframes snow-harvest {
+    25% { transform: scale(1.14); }
+    to { opacity: 0; transform: translateY(-100px) scale(.3); }
+}
+@keyframes snow-rise { 70% { opacity: 1; } to { opacity: 0; transform: translateY(-65px); } }
+@media (max-width: 760px) {
+    .snow-room-head { padding-right: 52px; gap: 6px; }
+    .snow-room-head .snow-heading { font-size: 17px; }
+    .snow-replay .snow-action-tray { min-height: 172px; }
+    .snow-cue__line { font-size: 14px; }
+    .snow-reveal { gap: 3px; }
+    .snow-mini { font-size: 11px; }
+}
 @media (prefers-reduced-motion: reduce) {
+    .snow-fall, .snow-harvest { opacity: 0; }
+    .snow-score-row--gain { background: #ffefcb; }
     .snow-page *, .snow-home * { transition: none !important; animation: none !important; }
 }

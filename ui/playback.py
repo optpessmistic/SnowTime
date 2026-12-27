@@ -8,11 +8,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass, field
 from typing import TypeAlias
 
 from engine import (
     BattleScored,
     BonusAdvanced,
+    Card,
+    CardKind,
     CardsRevealed,
     EnergyScored,
     Event,
@@ -25,26 +28,86 @@ from engine import (
     ScoreAdvanced,
     WipeScored,
 )
+from server import PlayerView
 
 PlaybackStep: TypeAlias = tuple[Event, ...]
 
 # 这是每个“可理解的结算步骤”的停留时间，不是每条底层事件的等待时间。
-# 普通回合约 3.5 秒；多人冲突不会因人数增加而被拆成漫长的逐个结算。
+# 每步留出读提示和看清棋盘变化的时间；同一场混战不按人数拆分。
 STEP_DELAYS = {
-    CardsRevealed: 1.20,
-    PeekReplaced: 0.85,
-    RecoverTaken: 0.65,
-    PlayerKnocked: 0.95,
-    BattleScored: 0.80,
-    WipeScored: 0.85,
-    FruitScored: 0.75,
-    EnergyScored: 0.65,
-    BonusAdvanced: 0.75,
-    FruitSpawned: 0.95,
+    CardsRevealed: 1.65,
+    PeekReplaced: 1.30,
+    RecoverTaken: 1.25,
+    PlayerKnocked: 1.45,
+    BattleScored: 1.25,
+    WipeScored: 1.35,
+    FruitScored: 1.25,
+    EnergyScored: 1.15,
+    BonusAdvanced: 1.20,
+    FruitSpawned: 1.15,
     ScoreAdvanced: 0.60,
     GameEnded: 0.75,
 }
 DEFAULT_STEP_DELAY = 0.45
+
+
+@dataclass
+class RoundFrame:
+    """Public board during playback; never seed this from a player's private choice."""
+
+    fruits: dict[int, int]
+    scores: dict[int, int]
+    cards: dict[int, Card] = field(default_factory=dict)
+    positions: dict[int, int] = field(default_factory=dict)
+    falling: dict[int, int] = field(default_factory=dict)
+    gains: dict[int, int] = field(default_factory=dict)
+    arriving: set[int] = field(default_factory=set)
+    spawning: set[int] = field(default_factory=set)
+    harvesting: dict[int, int] = field(default_factory=dict)
+
+    @classmethod
+    def before(cls, view: PlayerView) -> RoundFrame:
+        scores = {p.pid: p.score for p in view.opponents}
+        if view.viewer_pid >= 0:
+            scores[view.viewer_pid] = view.me.score
+        return cls({b.height: b.fruit for b in view.branches}, scores)
+
+    def advance(self, step: PlaybackStep) -> None:
+        self.falling.clear()
+        self.gains.clear()
+        self.arriving.clear()
+        self.spawning.clear()
+        self.harvesting.clear()
+        for event in step:
+            match event:
+                case CardsRevealed():
+                    for play in event.plays:
+                        self._show(play.pid, play.card)
+                case PeekReplaced():
+                    self._show(event.pid, event.card)
+                case PlayerKnocked():
+                    if event.pid in self.positions:
+                        self.falling[event.pid] = self.positions.pop(event.pid)
+                case FruitScored():
+                    self.harvesting[event.height] = self.fruits[event.height]
+                    self.fruits[event.height] = 0
+                case ScoreAdvanced():
+                    self.gains[event.pid] = event.to - self.scores[event.pid]
+                    self.scores[event.pid] = event.to
+                case FruitSpawned():
+                    self.positions.clear()
+                    for height in event.placed:
+                        self.fruits[height] += 1
+                        self.spawning.add(height)
+
+    def _show(self, pid: int, card: Card) -> None:
+        self.cards[pid] = card
+        if card.kind is CardKind.NUMBER:
+            self.positions[pid] = card.value
+            self.arriving.add(pid)
+        else:
+            self.positions.pop(pid, None)
+
 
 _BATCHED_GAIN_TYPES = (BattleScored, WipeScored, BonusAdvanced)
 _PAIRED_GAIN_TYPES = (FruitScored, EnergyScored)
