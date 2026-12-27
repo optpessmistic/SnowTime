@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import random
 
-from ai import make_bot
+from ai import DIFFICULTIES, make_bot
 from engine import (
     Action,
     Event,
@@ -31,6 +31,10 @@ class GameSession:
         seed: int | None = None,
         bot_seed: int | None = None,
     ) -> None:
+        if difficulty not in DIFFICULTIES:
+            raise ValueError(f"未知难度 {difficulty!r}，可选：{DIFFICULTIES}")
+        if not 0 <= human_pid < num_players:
+            raise ValueError(f"human_pid 必须位于 0..{num_players - 1}，收到 {human_pid}")
         if seed is None:
             seed = random.randrange(1_000_000)
         if bot_seed is None:

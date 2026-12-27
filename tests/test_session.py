@@ -96,6 +96,19 @@ def test_same_seed_same_events():
     assert e1 == e2
 
 
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"difficulty": "impossible"}, "未知难度"),
+        ({"human_pid": -1}, "human_pid"),
+        ({"human_pid": 3}, "human_pid"),
+    ],
+)
+def test_invalid_session_configuration_fails_early(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        GameSession(3, **kwargs)
+
+
 def test_describe_event_covers_both_langs():
     events = play_full_game(GameSession(3, "easy", seed=8))
     for e in events:

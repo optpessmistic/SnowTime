@@ -35,6 +35,7 @@ from engine import (
 from server.views import PlayerView, project, project_spectator
 
 MIN_PLAYERS, MAX_PLAYERS = 3, 5
+MAX_NICKNAME_LENGTH = 24
 ROOM_CODE_LENGTH = 8
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 去掉易混的 I/O/0/1
 ONLINE_SEED_BITS = 128
@@ -197,6 +198,9 @@ class Room:
                 raise RoomError("对局已开始，无法加入")
             if len(self.seats) >= MAX_PLAYERS:
                 raise RoomError(f"房间已满（上限 {MAX_PLAYERS} 人）")
+            name = (name or "").strip()
+            if len(name) > MAX_NICKNAME_LENGTH:
+                raise RoomError(f"昵称不能超过 {MAX_NICKNAME_LENGTH} 个字符")
             seat = Seat(
                 pid=len(self.seats),
                 name=name or f"玩家{len(self.seats) + 1}",
@@ -631,6 +635,7 @@ __all__ = [
     "DEFAULT_MAX_ROOMS",
     "DEFAULT_ROOM_TTL_SECONDS",
     "MAX_PLAYERS",
+    "MAX_NICKNAME_LENGTH",
     "MIN_PLAYERS",
     "ONLINE_SEED_BITS",
     "ROOM_CODE_LENGTH",

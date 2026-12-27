@@ -1,4 +1,4 @@
-"""联机页面（Phase 4）：大厅 / 房间 / 联机对局。
+"""SnowTime 联机页面：大厅、房间与服务端权威对局。
 
 传输：复用 NiceGUI 自带的 per-client WebSocket。房间变更时 Room.notify()
 触发订阅回调，各客户端各自重绘自己的视角（server.views.project 过滤后的
@@ -15,86 +15,24 @@ import asyncio
 from nicegui import app, ui
 
 from engine import CardKind, IllegalAction, Phase
-from server import ROOM_CODE_LENGTH, PlayerView, RoomError, RoomPhase, registry
-from ui.app import COLORS, SPECIAL_STYLE, board_svg, cur_lang
-from ui.i18n import card_name, describe_event
+from server import (
+    MAX_NICKNAME_LENGTH,
+    ROOM_CODE_LENGTH,
+    PlayerView,
+    RoomError,
+    RoomPhase,
+    registry,
+)
+from ui.components import COLORS, board_svg
+from ui.i18n import describe_event
 from ui.i18n import t as _t
 from ui.online_lifecycle import RoomConnection
-
-ONLINE_TEXTS = {
-    "zh": {
-        "lobby_title": "联机对战",
-        "nickname": "昵称",
-        "create_room": "创建房间",
-        "join_room": "加入房间",
-        "take_seat": "加入这个房间",
-        "room_code": "房间号",
-        "room": "房间 {code}",
-        "seats": "座位",
-        "host": "房主",
-        "bot": "AI",
-        "offline": "掉线",
-        "add_bot": "添加 AI",
-        "kick": "移除",
-        "start_game": "开始对局",
-        "waiting_host": "等待房主开始…",
-        "need_players": "还需要至少 {n} 名玩家（可添加 AI）",
-        "invite": "把房间号或本页链接发给朋友即可加入",
-        "copy_link": "复制邀请链接",
-        "copied": "链接已复制",
-        "waiting_others": "已出牌，等待其他玩家…",
-        "your_turn": "轮到你出牌",
-        "back_lobby": "返回大厅",
-        "new_round": "再来一局",
-        "spectating": "旁观中",
-        "claim_host": "接管掉线房主",
-        "abort_game": "中止本局",
-        "abort_confirm": "确定中止当前对局并返回大厅吗？",
-        "confirm_abort": "确定中止",
-        "cancel": "取消",
-        "room_closed": "房间已关闭或已过期",
-    },
-    "en": {
-        "lobby_title": "Online play",
-        "nickname": "Nickname",
-        "create_room": "Create room",
-        "join_room": "Join room",
-        "take_seat": "Take a seat",
-        "room_code": "Room code",
-        "room": "Room {code}",
-        "seats": "Seats",
-        "host": "Host",
-        "bot": "AI",
-        "offline": "offline",
-        "add_bot": "Add AI",
-        "kick": "Remove",
-        "start_game": "Start game",
-        "waiting_host": "Waiting for the host…",
-        "need_players": "Need at least {n} more player(s) — you can add AI",
-        "invite": "Share the room code or this page's link to invite friends",
-        "copy_link": "Copy invite link",
-        "copied": "Link copied",
-        "waiting_others": "Card played — waiting for others…",
-        "your_turn": "Your turn",
-        "back_lobby": "Back to lobby",
-        "new_round": "Play again",
-        "spectating": "Spectating",
-        "claim_host": "Claim offline host",
-        "abort_game": "Abort game",
-        "abort_confirm": "Abort the current game and return to the lobby?",
-        "confirm_abort": "Abort game",
-        "cancel": "Cancel",
-        "room_closed": "This room has closed or expired",
-    },
-}
+from ui.theme import apply_theme, current_language
+from ui.widgets import hand_controls, score_row
 
 
 def T(key: str, **kw) -> str:
-    lang = cur_lang()
-    text = ONLINE_TEXTS.get(lang, ONLINE_TEXTS["zh"]).get(key)
-    if text is None:
-        return _t(lang, key, **kw)
-    return text.format(**kw) if kw else text
+    return _t(current_language(), key, **kw)
 
 
 def my_token(code: str) -> str | None:
@@ -115,10 +53,12 @@ def remember_token(code: str, token: str) -> None:
 @ui.page("/online")
 async def lobby_page() -> None:
     await ui.context.client.connected()  # storage.tab 需要连接建立后才可用
+    lang = current_language()
+    apply_theme(lang)
     nickname = app.storage.user.get("nickname", "")
 
     def create() -> None:
-        name = name_input.value.strip() or "玩家"
+        name = (name_input.value or "").strip() or _t(lang, "default_player")
         app.storage.user["nickname"] = name
         try:
             room, seat = registry.create(name)
@@ -129,7 +69,7 @@ async def lobby_page() -> None:
         ui.navigate.to(f"/room/{room.code}")
 
     def join() -> None:
-        name = name_input.value.strip() or "玩家"
+        name = (name_input.value or "").strip() or _t(lang, "default_player")
         app.storage.user["nickname"] = name
         code = (code_input.value or "").strip().upper()
         try:
@@ -143,25 +83,56 @@ async def lobby_page() -> None:
             return
         ui.navigate.to(f"/room/{code}")
 
-    with ui.column().classes("w-full items-center mt-12 gap-4"):
-        ui.label(T("lobby_title")).classes("text-3xl font-bold")
-        name_input = ui.input(T("nickname"), value=nickname).classes("w-64")
-        ui.button(T("create_room"), on_click=create).props("size=lg color=primary").classes("w-64")
-        ui.separator().classes("w-64")
-        code_input = ui.input(T("room_code")).classes("w-64").props(f"maxlength={ROOM_CODE_LENGTH}")
-        ui.button(T("join_room"), on_click=join).props("color=secondary").classes("w-64")
-        ui.button(T("back_menu"), on_click=lambda: ui.navigate.to("/")).props("flat")
+    with ui.column().classes("snow-page items-center gap-5"):
+        with ui.column().classes("snow-menu-shell items-center gap-3 pt-8"):
+            ui.icon("groups", size="3rem").classes("text-cyan-200")
+            ui.label(T("lobby_title")).classes("snow-heading text-4xl font-black")
+            ui.label(T("subtitle")).classes("snow-subtitle text-sm")
+            with ui.card().classes("snow-panel snow-panel--strong w-full gap-4 p-6 mt-2"):
+                name_input = (
+                    ui.input(T("nickname"), value=nickname)
+                    .classes("w-full")
+                    .props(f"maxlength={MAX_NICKNAME_LENGTH} clearable")
+                )
+                ui.button(
+                    T("create_room"),
+                    icon="add_circle",
+                    on_click=create,
+                ).props("size=lg color=primary unelevated").classes("w-full")
+                with ui.row().classes("w-full items-center gap-3"):
+                    ui.separator().classes("flex-1")
+                    ui.label("OR" if lang == "en" else "或").classes("snow-muted text-xs")
+                    ui.separator().classes("flex-1")
+                code_input = (
+                    ui.input(T("room_code"))
+                    .classes("w-full font-mono uppercase tracking-[0.25em]")
+                    .props(f"maxlength={ROOM_CODE_LENGTH} spellcheck=false autocomplete=off")
+                )
+                code_input.on("keydown.enter", join)
+                ui.button(
+                    T("join_room"),
+                    icon="login",
+                    on_click=join,
+                ).props("size=lg color=secondary outline").classes("w-full")
+            ui.button(
+                T("back_menu"),
+                icon="arrow_back",
+                on_click=lambda: ui.navigate.to("/"),
+            ).props("flat color=white")
 
 
 @ui.page("/room/{code}")
 async def room_page(code: str) -> None:
     await ui.context.client.connected()
+    lang = current_language()
+    apply_theme(lang)
     code = code.upper()
     try:
         room = registry.get(code)
     except RoomError as e:
-        with ui.column().classes("w-full items-center mt-16 gap-4"):
-            ui.label(str(e)).classes("text-lg")
+        with ui.column().classes("snow-page items-center pt-16 gap-4"):
+            ui.icon("cloud_off", size="3rem").classes("text-cyan-200")
+            ui.label(str(e)).classes("snow-heading text-lg")
             ui.button(T("back_lobby"), on_click=lambda: ui.navigate.to("/online"))
         return
 
@@ -170,17 +141,17 @@ async def room_page(code: str) -> None:
         token = None  # 被移除/过期的令牌不能靠刷新自动占回座位
     client = ui.context.client
     event_loop = asyncio.get_running_loop()
-    lang = cur_lang()
     busy = {"v": False}
     render_pending = {"v": False}
 
-    header = ui.row().classes("w-full justify-center items-center gap-3 mt-4")
-    body = ui.column().classes("w-full items-center gap-3")
+    with ui.column().classes("snow-page items-center gap-4"):
+        header = ui.row().classes("snow-shell w-full justify-center items-center gap-3")
+        body = ui.column().classes("snow-shell w-full items-center gap-3")
 
     # ---------------------------------------------------------------- 大厅
 
     def take_seat() -> None:
-        name = app.storage.user.get("nickname", "玩家")
+        name = app.storage.user.get("nickname", _t(lang, "default_player"))
         try:
             _, seat = registry.join(code, name)
         except RoomError as e:
@@ -193,16 +164,24 @@ async def room_page(code: str) -> None:
         host = next((seat for seat in room.seats if room.is_host(seat.token)), None)
         return host is not None and not host.connected
 
+    async def copy_invite() -> None:
+        await ui.run_javascript("navigator.clipboard.writeText(window.location.href)")
+        ui.notify(T("copied"), type="positive")
+
     def render_lobby() -> None:
         body.clear()
         with body:
-            with ui.card().classes("w-96 gap-2"):
-                ui.label(T("seats")).classes("font-semibold")
+            with ui.card().classes("snow-panel snow-panel--strong w-full max-w-lg gap-3 p-5"):
+                with ui.row().classes("w-full items-center justify-between gap-3"):
+                    ui.label(T("seats")).classes("font-bold text-lg text-slate-800")
+                    ui.badge(code, color="secondary").classes(
+                        "font-mono tracking-[0.2em] px-3 py-2"
+                    )
                 for seat in room.seats:
                     with ui.row().classes("items-center w-full gap-2"):
-                        ui.element("div").style(
-                            f"width:12px;height:12px;border-radius:6px;background:{COLORS[seat.pid]}"
-                        )
+                        ui.badge(f"P{seat.pid + 1}").style(
+                            f"background:{COLORS[seat.pid]};color:white"
+                        ).classes("font-mono")
                         tags = []
                         if room.is_host(seat.token):
                             tags.append(T("host"))
@@ -212,17 +191,26 @@ async def room_page(code: str) -> None:
                             tags.append(T("offline"))
                         suffix = f"  ({'/'.join(tags)})" if tags else ""
                         me = " ←" if token and seat.token == token else ""
-                        ui.label(f"{seat.name}{suffix}{me}").classes("flex-1")
+                        ui.label(f"{seat.name}{suffix}{me}").classes(
+                            "flex-1 truncate text-slate-700"
+                        )
                         if room.is_host(token or "") and seat.token != room.host_token:
                             ui.button(
                                 icon="close",
                                 on_click=lambda e, p=seat.pid: safe(room.remove_seat, token, p),
-                            ).props("flat dense size=sm")
-                ui.label(T("invite")).classes("text-xs text-gray-500 mt-1")
+                            ).props(f'flat dense size=sm aria-label="{T("kick")}"')
+                ui.label(T("invite")).classes("snow-muted text-xs mt-1")
+                ui.button(
+                    T("copy_link"),
+                    icon="content_copy",
+                    on_click=copy_invite,
+                ).props("flat color=secondary").classes("self-start")
             if token is None:
-                ui.button(T("take_seat"), on_click=take_seat).props("color=secondary")
+                ui.button(T("take_seat"), on_click=take_seat).props("color=secondary unelevated")
             elif room.is_host(token):
-                with ui.row().classes("gap-2 items-center"):
+                with ui.row().classes(
+                    "snow-panel w-full max-w-lg gap-3 items-center justify-center p-3"
+                ):
                     ui.label(_t(lang, "difficulty"))
                     ui.toggle(
                         {d: _t(lang, d) for d in ("easy", "normal", "hard")},
@@ -230,16 +218,32 @@ async def room_page(code: str) -> None:
                         on_change=lambda e: safe(room.set_difficulty, token, e.value),
                     )
                 with ui.row().classes("gap-2"):
-                    ui.button(T("add_bot"), on_click=lambda: safe(room.add_bot, token)).props(
-                        "flat"
+                    add_bot_button = (
+                        ui.button(
+                            T("add_bot"),
+                            icon="smart_toy",
+                            on_click=lambda: safe(room.add_bot, token),
+                        )
+                        .props("outline color=white")
+                        .classes("snow-glass")
                     )
-                    ui.button(T("start_game"), on_click=start_game).props("color=primary")
+                    start_button = ui.button(
+                        T("start_game"),
+                        icon="play_arrow",
+                        on_click=start_game,
+                    ).props("color=primary unelevated")
+                    if len(room.seats) >= 5:
+                        add_bot_button.disable()
+                    if len(room.seats) < 3 or any(
+                        not seat.connected and not seat.is_bot for seat in room.seats
+                    ):
+                        start_button.disable()
                 if len(room.seats) < 3:
                     ui.label(T("need_players", n=3 - len(room.seats))).classes(
-                        "text-xs text-orange-600"
+                        "text-xs text-amber-200"
                     )
             else:
-                ui.label(T("waiting_host")).classes("text-gray-500")
+                ui.label(T("waiting_host")).classes("text-cyan-100")
                 if host_is_offline():
                     ui.button(
                         T("claim_host"),
@@ -281,25 +285,38 @@ async def room_page(code: str) -> None:
             return
         body.clear()
         with body:
-            with ui.row().classes("w-full justify-center gap-8 flex-wrap"):
+            with ui.element("section").classes("snow-game-grid"):
                 fruits = {b.height: b.fruit for b in view.branches}
                 positions = board_positions(view)
-                with ui.column().classes("items-center"):
-                    ui.label(_t(lang, "round", n=view.round_no)).classes("text-xl font-semibold")
-                    ui.html(board_svg(fruits, positions, viewer_pid=view.viewer_pid))
-                with ui.column().classes("w-80 gap-2"):
+                with ui.column().classes("snow-board-panel"):
+                    ui.label(_t(lang, "round", n=view.round_no)).classes(
+                        "snow-heading font-bold text-lg"
+                    )
+                    ui.html(
+                        board_svg(
+                            fruits,
+                            positions,
+                            viewer_pid=view.viewer_pid,
+                            lang=lang,
+                            player_labels=seat_names(),
+                        )
+                    ).classes("snow-board-wrap")
+                with ui.card().classes("snow-panel snow-side-panel w-full gap-2 p-4"):
                     ui.label(_t(lang, "score_panel", track=view.track_length)).classes(
-                        "font-semibold"
+                        "font-bold text-slate-800"
                     )
                     render_scores(view)
-                    ui.label(_t(lang, "log")).classes("font-semibold mt-2")
-                    log_box = ui.log(max_lines=200).classes("w-full h-64 text-xs")
-                    for e in room.recent_events(200):
-                        line = describe_event(e, lang, seat_names())
-                        if line:
-                            log_box.push(line)
-            ui.separator()
-            render_actions(view)
+                    ui.separator()
+                    with ui.expansion(_t(lang, "log"), icon="history").classes(
+                        "w-full text-slate-700"
+                    ):
+                        log_box = ui.log(max_lines=200).classes("snow-log w-full text-xs")
+                        for event in room.recent_events(200):
+                            line = describe_event(event, lang, seat_names())
+                            if line:
+                                log_box.push(line)
+                with ui.column().classes("snow-action-tray items-center gap-2"):
+                    render_actions(view)
 
     def seat_names() -> dict[int, str]:
         return {s.pid: s.name for s in room.seats}
@@ -319,24 +336,26 @@ async def room_page(code: str) -> None:
         names = seat_names()
         # (pid, 分数, 是否已出牌) —— "谁出过牌"是公开信息（看得见牌扣在桌上）
         rows = []
+        shown = {opp.pid: opp.committed_card for opp in view.opponents}
         if view.viewer_pid >= 0:
+            if view.phase is not Phase.COMMIT:
+                shown[view.viewer_pid] = view.me.committed
             rows.append((view.me.pid, view.me.score, view.me.committed is not None))
         rows += [(o.pid, o.score, o.has_committed) for o in view.opponents]
         for pid, score, committed in sorted(rows):
             seat = next((s for s in room.seats if s.pid == pid), None)
-            with ui.row().classes("items-center w-full gap-2"):
-                ui.element("div").style(
-                    f"width:14px;height:14px;border-radius:7px;background:{COLORS[pid]}"
-                )
-                is_away = seat is not None and not seat.connected and not seat.is_bot
-                suffix = f" ({T('offline')})" if is_away else ""
-                ui.label(names.get(pid, f"P{pid}") + suffix).classes("w-20 truncate")
-                ready = "🂠" if committed and view.phase is Phase.COMMIT else ""
-                ui.label(ready).classes("w-4 text-center")
-                ui.linear_progress(value=score / view.track_length, show_value=False).classes(
-                    "flex-1"
-                )
-                ui.label(str(score)).classes("w-6 text-right font-mono")
+            is_away = seat is not None and not seat.connected and not seat.is_bot
+            suffix = f" ({T('offline')})" if is_away else ""
+            if committed and view.phase is Phase.COMMIT:
+                suffix += " · ✓"
+            score_row(
+                pid,
+                names.get(pid, f"P{pid + 1}") + suffix,
+                score,
+                view.track_length,
+                shown=shown.get(pid),
+                lang=lang,
+            )
 
     def render_actions(view: PlayerView) -> None:
         if token is not None:
@@ -354,7 +373,8 @@ async def room_page(code: str) -> None:
             sep = "、" if lang == "zh" else ", "
             winners = sep.join(names.get(p, f"P{p}") for p in view.winner_pids)
             with ui.column().classes("items-center gap-2"):
-                ui.label(_t(lang, "game_over")).classes("text-xl font-bold")
+                ui.icon("emoji_events", size="2.5rem").classes("text-amber-500")
+                ui.label(_t(lang, "game_over")).classes("text-xl font-bold text-slate-800")
                 if view.viewer_pid in view.winner_pids:
                     ui.label(_t(lang, "you_win")).classes("text-lg")
                 else:
@@ -370,65 +390,90 @@ async def room_page(code: str) -> None:
             return
 
         if token is None:
-            ui.label(T("spectating")).classes("text-gray-500")
+            with ui.row().classes("snow-status"):
+                ui.icon("visibility")
+                ui.label(T("spectating"))
             return
         if not view.my_actions:
-            ui.label(T("waiting_others")).classes("text-gray-500")
+            with ui.row().classes("snow-status"):
+                ui.spinner("dots", size="1.2rem")
+                ui.label(T("waiting_others"))
             return
 
         if view.phase is Phase.RECOVER_PICK:
             render_recover(view)
             return
 
-        prompt = _t(lang, "your_hand") if view.phase is Phase.COMMIT else _t(lang, "peek_title")
-        with ui.column().classes("items-center gap-1"):
-            ui.label(prompt).classes("text-sm text-gray-500")
-            with ui.row().classes("gap-2 justify-center flex-wrap"):
-                for action in view.my_actions:
-                    card = action.card
-                    if card.kind is CardKind.NUMBER:
-                        style, text = "bg-blue-50 border-blue-400 text-blue-700", str(card.value)
-                    else:
-                        style, text = SPECIAL_STYLE[card.kind]
-                    el = ui.element("div").classes(
-                        f"w-14 h-20 border-2 rounded-lg {style} flex items-center justify-center "
-                        "text-2xl font-bold select-none cursor-pointer "
-                        "hover:-translate-y-1 transition"
-                    )
-                    with el:
-                        ui.label(text)
-                        if card.kind is not CardKind.NUMBER:
-                            ui.label(card_name(card, lang)).classes("text-[10px] -mt-1")
-                    el.on("click", lambda e, a=action: do_act(a))
+        with ui.column().classes("snow-hand"):
+            with ui.row().classes("snow-status"):
+                ui.icon("touch_app")
+                ui.label(T("your_turn") if view.phase is Phase.COMMIT else _t(lang, "peek_title"))
+            hand_controls(
+                lang,
+                view.me.hand,
+                view.my_actions,
+                {b.height: b.fruit for b in view.branches},
+                do_act,
+            )
             if view.me.discard:
                 ui.label(
                     f"{_t(lang, 'your_discard')}: "
                     + " ".join(str(c.value) for c in sorted(view.me.discard, key=lambda c: c.value))
-                ).classes("text-xs text-gray-400")
+                ).classes("snow-muted text-xs text-center")
 
     def render_recover(view: PlayerView) -> None:
         options = view.my_actions
         limit = max(len(a.cards) for a in options)  # 服务端算好的实际上限
+        must_all = len(options) == 1
+        chips: list = []
         with ui.column().classes("items-center gap-2"):
             if not view.me.discard:
-                ui.label(_t(lang, "recover_empty")).classes("text-gray-500")
-            elif len(options) == 1:  # 唯一选择 = 防锁死的"必须全取"
-                ui.label(_t(lang, "recover_all_hint")).classes("text-orange-600")
+                ui.label(_t(lang, "recover_empty")).classes("snow-muted")
+            elif must_all:  # 唯一选择 = 防锁死的"必须全取"
+                ui.label(_t(lang, "recover_all_hint")).classes("text-orange-700")
             else:
-                ui.label(_t(lang, "recover_title", limit=limit)).classes("font-semibold")
+                ui.label(_t(lang, "recover_title", limit=limit)).classes(
+                    "font-semibold text-slate-700"
+                )
             with ui.row().classes("gap-2 flex-wrap justify-center"):
-                for action in options:
-                    label = (
-                        "、".join(str(c.value) for c in action.cards)
-                        if action.cards
-                        else ("不取" if lang == "zh" else "none")
+                for card in sorted(view.me.discard, key=lambda item: item.value):
+                    chip = ui.chip(
+                        str(card.value),
+                        selectable=True,
+                        selected=must_all,
+                        color="positive",
                     )
-                    ui.button(label, on_click=lambda e, a=action: do_act(a)).props("outline")
+                    if must_all:
+                        chip.disable()
+                    chips.append((chip, card))
+
+            async def confirm_recover() -> None:
+                picked = tuple(card for chip, card in chips if chip.selected)
+                action = next(
+                    (
+                        candidate
+                        for candidate in options
+                        if len(candidate.cards) == len(picked)
+                        and set(candidate.cards) == set(picked)
+                    ),
+                    None,
+                )
+                if action is None:
+                    ui.notify(_t(lang, "illegal"), type="warning")
+                    return
+                await do_act(action)
+
+            ui.button(
+                _t(lang, "confirm"),
+                icon="check",
+                on_click=confirm_recover,
+            ).props("color=primary unelevated")
 
     async def do_act(action) -> None:
         if busy["v"]:
             return
         busy["v"] = True
+        ui.notify(T("submitting"), type="info", timeout=1000)
         try:
             # Hard AI 的推演属于 CPU 密集工作，放在线程中避免冻结所有房间的
             # NiceGUI 事件循环；Room 自身的锁负责串行化并发动作。
@@ -454,16 +499,19 @@ async def room_page(code: str) -> None:
             header.clear()
             body.clear()
             with header:
-                ui.label(T("room", code=code)).classes("text-2xl font-bold")
+                ui.label(T("room", code=code)).classes("snow-heading text-2xl font-bold")
             with body:
-                ui.label(T("room_closed")).classes("text-lg text-gray-500")
+                ui.label(T("room_closed")).classes("text-lg text-cyan-100")
                 ui.button(T("back_lobby"), on_click=lambda: ui.navigate.to("/online"))
             return
         refresh_identity()
         header.clear()
         with header:
-            ui.label(T("room", code=code)).classes("text-2xl font-bold")
-            ui.badge(f"{len([s for s in room.seats if not s.is_bot])} 👤 / {len(room.seats)} 🎮")
+            ui.label(T("room", code=code)).classes("snow-heading text-2xl font-bold")
+            ui.badge(
+                f"{len([s for s in room.seats if not s.is_bot])} 👤 / {len(room.seats)} 🎮",
+                color="secondary",
+            )
         if room.phase is RoomPhase.LOBBY:
             render_lobby()
         else:
@@ -489,9 +537,9 @@ async def room_page(code: str) -> None:
         header.clear()
         body.clear()
         with header:
-            ui.label(T("room", code=code)).classes("text-2xl font-bold")
+            ui.label(T("room", code=code)).classes("snow-heading text-2xl font-bold")
         with body:
-            ui.label(str(e)).classes("text-lg text-gray-500")
+            ui.label(str(e)).classes("text-lg text-cyan-100")
             ui.button(T("back_lobby"), on_click=lambda: ui.navigate.to("/online"))
         return
     connection = RoomConnection(room, token, client.id, unsubscribe)

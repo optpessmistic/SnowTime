@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: snowtime
+    runtime: python
+    plan: free
+    region: singapore
+    autoDeployTrigger: 'off'
+    buildCommand: uv sync --locked --no-dev
+    startCommand: .venv/bin/python -m ui.app
+    healthCheckPath: /healthz
+    envVars:
+      - key: HOST
+        value: "0.0.0.0"
+      - key: SNOWTIME_ENV
+        value: production
+      - key: SNOWTIME_SECURE_COOKIES
+        value: "true"
+      - key: SNOWTIME_STORAGE_SECRET
+        generateValue: true
+      - key: NICEGUI_STORAGE_PATH
+        value: /tmp/snowtime
+      - key: SNOWTIME_RECONNECT_TIMEOUT
+        value: "30"

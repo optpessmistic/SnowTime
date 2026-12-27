@@ -1,5 +1,7 @@
 """测试辅助：便捷构造牌与自定义局面。"""
 
+from collections import Counter
+
 from engine import (
     ApplyResult,
     Branch,
@@ -61,11 +63,13 @@ def commit_all(state: GameState, plays: dict[int, Card]) -> tuple[GameState, lis
 
 
 def assert_conserved(state: GameState) -> None:
-    """10 张守恒不变量（docs/state-machine.md 第 6 节）。"""
-    per_player = len(state.config.number_card_values) + 3
+    """每位玩家的完整牌组多重集合守恒（不只是总张数相同）。"""
+    expected = Counter(full_hand(state.config))
     for p in state.players:
-        total = len(p.hand) + len(p.discard) + len(p.removed) + (1 if p.committed else 0)
-        assert total == per_player, f"玩家 {p.pid} 牌数 {total} != {per_player}"
+        actual = Counter((*p.hand, *p.discard, *p.removed))
+        if p.committed is not None:
+            actual[p.committed] += 1
+        assert actual == expected, f"玩家 {p.pid} 牌组不守恒：{actual} != {expected}"
 
 
 def events_of(events: list[Event], event_type: type) -> list[Event]:

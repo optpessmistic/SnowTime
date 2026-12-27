@@ -4,6 +4,7 @@ import pytest
 
 from engine import CardKind, CommitCard, GameConfig, Phase, apply_action, legal_actions, new_game
 from server import (
+    MAX_NICKNAME_LENGTH,
     MAX_PLAYERS,
     RoomError,
     RoomPhase,
@@ -12,6 +13,19 @@ from server import (
     project_spectator,
 )
 from server.rooms import IllegalAction
+
+
+def test_room_normalizes_and_limits_nicknames():
+    registry = RoomRegistry()
+    room, host = registry.create("  Alice  ")
+    assert host.name == "Alice"
+
+    _, unnamed = registry.join(room.code, "   ")
+    assert unnamed.name == "玩家2"
+
+    with pytest.raises(RoomError, match="昵称"):
+        registry.join(room.code, "x" * (MAX_NICKNAME_LENGTH + 1))
+
 
 # ---------------------------------------------------------------- 视角过滤
 

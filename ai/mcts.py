@@ -1,14 +1,7 @@
-"""Hard：确定化蒙特卡洛（Phase 2）。
+"""Hard：用公开信息预测对手，配对模拟候选动作。
 
-信息不完全博弈的处理（SnowTime-Plan.md Phase 2）：
-1. determinize —— 把对手"已暗出未亮"的牌按其可出并集池均匀采样成具体牌，
-   得到一个与观测一致的完全信息局面；
-2. 对每个候选动作跑若干次「determinize → apply → 随机 playout 到终局」，
-   取平均胜率，选最高者。每次 playout 独立重新采样隐藏信息。
-
-预算：默认 160 次 playout / 200ms 时间上限（先到为准），候选间轮转分配，
-保证时间截断时各候选样本量均衡。相当于深度 1 的 MCTS；引擎纯函数 +
-种子化随机使其天然可复现（固定 seed 与 playout 预算时无时间截断）。
+每批独立抽取一次对手决策和未来骰子，所有候选共用。优先模拟当前回合，
+以真实结算的分差和余牌评估局面。关闭时限后相同种子和预算可复现。
 """
 
 from __future__ import annotations
@@ -17,8 +10,10 @@ import random
 import time
 
 from ai.base import Bot, _card_sort_key, committed_is_hidden, hidden_pool
+from ai.heuristic import NormalBot
 from engine import (
     Action,
+    CardKind,
     GameState,
     Phase,
     apply_action,
@@ -39,7 +34,7 @@ def determinize(
     隐藏信息共两种，都要处理：
     - 对手"已暗出未亮"的牌：从其并集池均匀抽一张作为暗出牌，其余归手牌；
     - 对手"已选定未结算"的 recover_pick（RECOVER_PICK 阶段）：抹成 None，
-      playout 中由随机策略重选——否则模拟会用上尚未亮出的真实选择。
+      playout 中重选——否则模拟会用上尚未亮出的真实选择。
     ``canonicalize_opponent_hands`` 供 Bot 模拟使用：把所有对手手牌规范为稳定
     顺序，避免无规则意义的 tuple 顺序成为隐藏信道。默认关闭以保持独立调用
     determinize 时“未涉及的玩家不变”的既有语义。viewer 自己的信息原样保留。
@@ -72,33 +67,87 @@ def determinize(
     return state.model_copy(update=state_updates)
 
 
+def _before_choices(state: GameState) -> GameState:
+    """重建同时选牌前的公开局面，让已提交和未提交的对手采用相同的采样策略。"""
+    players = []
+    for player in state.players:
+        if committed_is_hidden(state, player):
+            updates = {"hand": tuple(hidden_pool(player)), "committed": None}
+            if state.phase is Phase.PEEK_PICK:
+                # 已提交的补牌在公开视角仍为观察者，不能把首轮亮出的数字牌收回。
+                updates["committed"] = next(c for c in player.removed if c.kind is CardKind.PEEK)
+                updates["removed"] = tuple(c for c in player.removed if c.kind is not CardKind.PEEK)
+            player = player.model_copy(update=updates)
+        players.append(player)
+    return state.model_copy(update={"players": tuple(players), "peek_done_pids": ()})
+
+
+def _sample_opponents(state: GameState, viewer: int, rng: random.Random) -> GameState:
+    """采样其他人的暗出，留下 viewer 的位置供整批候选复用。
+
+    大多数情况下按对手能观察到的风险和收益来预测，保留一部分均匀样本，
+    兼容冷门选层、特殊牌和不按常理出牌的玩家。
+    """
+    for player in state.players:
+        if player.pid == viewer or (
+            state.phase is Phase.PEEK_PICK
+            and (player.committed is None or player.committed.kind is not CardKind.PEEK)
+        ):
+            continue
+        if rng.random() < 0.35:
+            action = rng.choice(legal_actions(state, player.pid))
+        else:
+            action = NormalBot(player.pid, seed=rng.getrandbits(64)).choose(state)
+        state = apply_action(state, action).state
+    return state
+
+
+def _position_value(state: GameState, viewer: int) -> float:
+    """用剩余手牌修正分差，越接近终点，保留手牌越不重要。"""
+    if state.phase is Phase.GAME_OVER:
+        return 1 / len(state.winner_pids) if viewer in state.winner_pids else 0.0
+
+    track = state.config.track_length
+    remaining = track - max(p.score for p in state.players)
+    reserve = min(1.0, remaining / 5)
+    fruit = {b.height: b.fruit for b in state.branches}
+    strengths = []
+    for p in state.players:
+        # 被击落会使接下来可争夺的层数减少。观察者和暴风雪都是一次性资源。
+        loss = sum(0.20 + 0.18 * fruit.get(c.value, 0) for c in p.discard)
+        for card in p.removed:
+            if card.kind is CardKind.PEEK:
+                loss += 1.25
+            elif card.kind is CardKind.WIPE:
+                loss += 1.9 + 0.65 * (len(state.players) - 3)
+        strengths.append(p.score - reserve * loss)
+    me = strengths.pop(viewer)
+    rival = 0.35 * max(strengths) + 0.65 * sum(strengths) / len(strengths)
+    return min(0.95, max(0.05, 0.5 + (me - rival) / (2 * track)))
+
+
 def playout(
     state: GameState,
     viewer: int,
     rng: random.Random,
     max_rounds: int | None = None,
     max_steps: int = 2000,
+    *,
+    deadline: float | None = None,
 ) -> float:
-    """全员均匀随机推进，返回 viewer 的结果估计 ∈ [0,1]（并列均分）。
-
-    max_rounds：走满这么多回合后截断，用分差估值收尾。截断让单次 playout
-    便宜数倍 → 同预算下更多采样、更低方差（近期结算才是最强信号）。
-    """
+    """按启发式推进到指定回合边界，保留真实的补牌与取牌决策。"""
     stop_round = None if max_rounds is None else state.round_no + max_rounds
     for _ in range(max_steps):
+        if deadline is not None and time.perf_counter() >= deadline:
+            break
         if state.phase is Phase.GAME_OVER:
-            if viewer in state.winner_pids:
-                return 1.0 / len(state.winner_pids)
-            return 0.0
+            break
         if stop_round is not None and state.round_no >= stop_round:
             break  # 回合整数边界截断（新回合的 COMMIT 一开始就停）
-        pending = [p.pid for p in state.players if legal_actions(state, p.pid)]
-        pid = rng.choice(pending)
-        state = apply_action(state, rng.choice(legal_actions(state, pid))).state
-    # 截断（或超长未终局）：按与最强对手的分差估值
-    me = next(p.score for p in state.players if p.pid == viewer)
-    best_other = max(p.score for p in state.players if p.pid != viewer)
-    return 0.5 + (me - best_other) / (2 * state.config.track_length)
+        pid = next(p.pid for p in state.players if legal_actions(state, p.pid))
+        action = NormalBot(pid, seed=rng.getrandbits(64)).choose(state)
+        state = apply_action(state, action).state
+    return _position_value(state, viewer)
 
 
 class HardBot(Bot):
@@ -110,9 +159,15 @@ class HardBot(Bot):
         seed: int = 0,
         playout_budget: int = 200,
         time_budget_ms: int | None = 200,
-        playout_rounds: int | None = 4,
+        playout_rounds: int | None = 1,
     ) -> None:
         super().__init__(pid, seed)
+        if playout_budget <= 0:
+            raise ValueError("playout_budget 必须大于 0")
+        if time_budget_ms is not None and time_budget_ms <= 0:
+            raise ValueError("time_budget_ms 必须大于 0 或为 None")
+        if playout_rounds is not None and playout_rounds <= 0:
+            raise ValueError("playout_rounds 必须大于 0 或为 None")
         self.playout_budget = playout_budget
         self.time_budget_ms = time_budget_ms
         self.playout_rounds = playout_rounds
@@ -121,63 +176,61 @@ class HardBot(Bot):
         actions = legal_actions(state, self.pid)
         if len(actions) == 1:
             return actions[0]
+        root = _before_choices(state)
+        if state.phase is Phase.RECOVER_PICK or (
+            state.phase is Phase.PEEK_PICK
+            and not any(
+                p.pid != self.pid and p.committed and p.committed.kind is CardKind.PEEK
+                for p in root.players
+            )
+        ):
+            # 只有自己需要换牌时牌面已知，可直接求解，避免未来骰子干扰。
+            return NormalBot(self.pid, seed=self.rng.getrandbits(64)).choose(state)
+
         deadline = time.perf_counter() + self.time_budget_ms / 1000 if self.time_budget_ms else None
         totals = [0.0] * len(actions)
-        counts = [0] * len(actions)
-        budget = self.playout_budget
-        scenarios: list[tuple[int, int, int]] = []
-
-        def scenario(sample_no: int) -> tuple[int, int, int]:
-            """同一 sample_no 的所有候选共用隐藏态、机会事件和 playout 随机流。"""
-            while len(scenarios) <= sample_no:
-                splitter = random.Random(self.rng.getrandbits(128))
-                scenarios.append(
-                    (
-                        splitter.getrandbits(128),  # hidden determinization
-                        splitter.getrandbits(128),  # simulated future fruit chance
-                        splitter.getrandbits(128),  # random playout policy
-                    )
-                )
-            return scenarios[sample_no]
-
-        def evaluate(action: Action, sample_no: int) -> float:
-            hidden_seed, chance_seed, playout_seed = scenario(sample_no)
-            full = determinize(
-                state,
+        completed = 0
+        # 仅提交完整批次，预算余数或时间截断不能偏袒排在前面的候选。
+        for _ in range(self.playout_budget // len(actions)):
+            if deadline is not None and time.perf_counter() >= deadline:
+                break
+            rng = random.Random(self.rng.getrandbits(128))
+            playout_seed = rng.getrandbits(128)
+            world = determinize(
+                root,
                 self.pid,
-                random.Random(hidden_seed),
-                chance_seed=chance_seed,
+                rng,
+                chance_seed=rng.getrandbits(128),
                 canonicalize_opponent_hands=True,
             )
-            nxt = apply_action(full, action).state
-            return playout(
-                nxt,
-                self.pid,
-                random.Random(playout_seed),
-                self.playout_rounds,
-            )
-
-        # 只提交完整批次：一个 scenario 必须供所有候选各评估一次。预算余数
-        # 直接舍去；若 deadline 在批次中途到达，该批结果整体丢弃，避免前序
-        # 候选凭未配对样本获得偏置。
-        batch_count = max(1, budget // len(actions))
-        for sample_no in range(batch_count):
-            batch: list[float] = []
+            world = _sample_opponents(world, self.pid, rng)
+            batch = []
             for action in actions:
+                nxt = apply_action(world, action).state
+                # 本候选可能直接触发结算，或还需走完换牌 / 取牌。以同一回合边界截断。
+                rounds = self.playout_rounds
+                if rounds is not None:
+                    rounds -= nxt.round_no - root.round_no
+                value = playout(
+                    nxt, self.pid, random.Random(playout_seed), rounds, deadline=deadline
+                )
                 if deadline is not None and time.perf_counter() >= deadline:
-                    batch.clear()
                     break
-                batch.append(evaluate(action, sample_no))
-            if not batch:
+                batch.append(value)
+            if len(batch) != len(actions):
                 break
             for i, value in enumerate(batch):
                 totals[i] += value
-                counts[i] += 1
+            completed += 1
 
-        # 极端时间截断下仍保证一个完整的配对批次。
-        if counts[0] == 0:
-            for i, action in enumerate(actions):
-                totals[i] += evaluate(action, 0)
-                counts[i] = 1
-        best = max(range(len(actions)), key=lambda i: totals[i] / counts[i])
-        return actions[best]
+        if not completed:
+            return NormalBot(self.pid, seed=self.rng.getrandbits(128)).choose(state)
+        # 空弃堆出治疗师会白白让过一轮。多人桌若都预测暴风雪，可能反复空过。
+        skip_empty = state.phase is Phase.COMMIT and not state.players[self.pid].discard
+        choices = [
+            (a, v)
+            for a, v in zip(actions, totals, strict=True)
+            if not (skip_empty and a.card.kind is CardKind.RECOVER)
+        ]
+        best = max(value for _, value in choices)
+        return self.rng.choice([a for a, value in choices if value == best])

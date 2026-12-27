@@ -2,6 +2,8 @@
 
 import random
 
+import pytest
+
 from ai import EasyBot, HardBot, NormalBot, determinize, make_bot
 from ai.arena import run_arena
 from engine import (
@@ -106,6 +108,44 @@ def test_bots_only_return_legal_actions():
     hard = HardBot(0, 1, playout_budget=6, time_budget_ms=None)
     for bot in (EasyBot(0, 1), NormalBot(0, 1), hard):
         assert bot.choose(state) in legal_actions(state, 0)
+
+
+@pytest.mark.parametrize("players", [3, 4, 5])
+def test_normal_mixed_strategy_breaks_symmetric_opening_lockstep(players):
+    """分别检测全桌同步与局部撞层，特殊牌不能稀释数字牌的碰撞比例。"""
+
+    all_same_level = 0
+    pairs = collisions = 0
+    samples = 150
+    for seed in range(samples):
+        state = new_game(GameConfig(num_players=players, seed=seed))
+        levels: list[int] = []
+        for pid in range(players):
+            action = NormalBot(pid, seed=seed * 100 + pid).choose(state)
+            level = action.card.value
+            if level is not None:
+                pairs += len(levels)
+                collisions += levels.count(level)
+                levels.append(level)
+            state = apply_action(state, action).state
+        all_same_level += len(levels) == players and len(set(levels)) == 1
+
+    # 同一果实热点仍然可以吸引多人，禁止碰撞会破坏混战规则。
+    assert all_same_level < samples * 0.16
+    assert pairs >= samples and 0 < collisions < pairs * 0.45
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"playout_budget": 0},
+        {"time_budget_ms": 0},
+        {"playout_rounds": 0},
+    ],
+)
+def test_hard_bot_rejects_non_positive_budgets(kwargs):
+    with pytest.raises(ValueError):
+        HardBot(0, **kwargs)
 
 
 def test_hard_beats_easy_small_arena():

@@ -3,7 +3,7 @@
 import random
 
 import ai.mcts as mcts
-from ai import HardBot, determinize
+from ai import HardBot, NormalBot, determinize
 from engine import GameConfig, apply_action, legal_actions, new_game
 from server.views import project
 
@@ -22,6 +22,19 @@ def test_hard_is_invariant_to_opponent_hidden_committed():
 
     action_n1 = HardBot(0, seed=0, playout_budget=10, time_budget_ms=None).choose(hidden_n1)
     action_n2 = HardBot(0, seed=0, playout_budget=10, time_budget_ms=None).choose(hidden_n2)
+    assert action_n1 == action_n2
+
+
+def test_normal_is_invariant_to_opponent_hidden_committed():
+    """混合策略也只能依赖公开信息；同 seed 下隐藏真牌不改变抽样结果。"""
+
+    base = new_game(GameConfig(num_players=3, seed=8))
+    hidden_n1 = apply_action(base, legal_actions(base, 1)[0]).state
+    hidden_n2 = apply_action(base, legal_actions(base, 1)[1]).state
+
+    assert project(hidden_n1, 0) == project(hidden_n2, 0)
+    action_n1 = NormalBot(0, seed=23).choose(hidden_n1)
+    action_n2 = NormalBot(0, seed=23).choose(hidden_n2)
     assert action_n1 == action_n2
 
 
@@ -91,3 +104,27 @@ def test_hard_discards_unpaired_playout_budget_remainder(monkeypatch):
 
     assert len(chance_seeds) == action_count
     assert len(set(chance_seeds)) == 1
+
+
+def test_hard_determinizes_once_per_paired_sample(monkeypatch):
+    """同一样本的所有候选必须复用同一个确定化局面，避免重复构造。"""
+    state = new_game(GameConfig(num_players=3, seed=19))
+    action_count = len(legal_actions(state, 0))
+    calls = 0
+    real_determinize = mcts.determinize
+
+    def counting_determinize(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return real_determinize(*args, **kwargs)
+
+    monkeypatch.setattr(mcts, "determinize", counting_determinize)
+    monkeypatch.setattr(mcts, "playout", lambda *_args, **_kwargs: 0.5)
+    HardBot(
+        0,
+        seed=7,
+        playout_budget=3 * action_count,
+        time_budget_ms=None,
+    ).choose(state)
+
+    assert calls == 3

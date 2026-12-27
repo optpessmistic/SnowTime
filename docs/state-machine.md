@@ -113,9 +113,10 @@ resolve():
 
 生果():   # new_game 时也调用一次（首回合的果实只体现在初始 branches 上，
           # 不发事件——建局无事件通道；回放由 seed 重建初始局面）
-    for 骰值 d in sorted(掷 config.fruit_dice 颗 d6):   # 升序，供给不足时低层优先
-        if 树上果实总数 < config.fruit_supply:
-            branches[d].fruit += 1
+    剩余供给 = config.fruit_supply - 树上果实总数
+    掷骰数 = min(config.fruit_dice, 剩余供给)
+    for 骰值 d in sorted(掷 掷骰数 颗 d6):
+        branches[d].fruit += 1
     -> FruitSpawned(rolls, placed)
 ```
 
@@ -178,12 +179,11 @@ advance(pid, n):
 | `ScoreAdvanced` | 任何积分标记移动（由 advance 统一发出；0 分不算移动、不发） | pid, to |
 | `GameEnded` | 即时获胜触发 | winner_pids |
 
-## 6. Phase 1 实现清单（按依赖顺序）
+## 6. 实现状态
 
-> Phase 0 现状：`api.py` 已实现 COMMIT 收牌，全员出牌后**直落并驻留** RESOLVE（未分流 PEEK/RECOVER、未结算）——即本清单第 1 项之前的状态。
+上述状态机已由 `engine/api.py` 完整实现，并由单元测试与 Hypothesis 属性测试覆盖：
 
-1. `COMMIT` 收齐后的分支判定（final_play 有无 PEEK / RECOVER）与 `PEEK_PICK`、`RECOVER_PICK` 的 `legal_actions` + `apply_action`（含 PeekReplace 原子换牌）
-2. RESOLVE 算法主体（A2 → A3 → B → C → D → E → 牌位收尾），每步发事件
-3. 即时获胜、〔终局跳转〕与并列判定
-4. 果实骰与 RNG 接线（`new_game` 与收尾时生果，含供给上限与升序放置）
-5. hypothesis 属性测试：任意合法动作序列下——每人 hand+committed+discard+removed 恒等于 10 张；`player.score` 单调不减且 ≤ track_length；结算后每层最多 1 个存活角色；同 seed 同动作序列 → 逐事件相同
+- `COMMIT`、`PEEK_PICK`、`RECOVER_PICK` 的合法动作与原子状态转移
+- A2 → A3 → B → C → D → E 的完整结算、即时获胜与并列判定
+- 可复现的果实骰、供给上限与事件流
+- 每人 10 张牌守恒、分数单调、无死锁及同种子回放一致性

@@ -1,0 +1,391 @@
+/* SnowTime · illustrated winter table */
+:root {
+    --ink: #17334a;
+    --ivory: #fff5d9;
+    --gold: #f8d591;
+    --serif: Georgia, "Songti SC", SimSun, "Noto Serif CJK SC", serif;
+}
+body {
+    margin: 0;
+    background: #0b2238;
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: var(--ink);
+}
+.nicegui-content { padding: 0; gap: 0; }
+.snow-page, .snow-home {
+    width: 100%;
+    min-height: 100vh;
+    min-height: 100dvh;
+    isolation: isolate;
+    position: relative;
+}
+.snow-page { padding: 22px clamp(12px, 3vw, 44px); }
+.snow-page::before, .snow-home::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: #0b2238 url('/artwork/valley.webp') center / cover no-repeat;
+}
+.snow-home {
+    color: var(--ivory);
+    padding: 56px 5vw;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+}
+.snow-home::before {
+    background-image: linear-gradient(90deg, #071f38a8, #0b243d6b 33%, transparent 61%),
+                      url('/artwork/fox.webp');
+    background-position: 65% center;
+}
+.snow-nav {
+    position: absolute;
+    top: max(20px, env(safe-area-inset-top));
+    right: 3%;
+    gap: 10px;
+    flex-wrap: nowrap;
+}
+.snow-glass.q-btn {
+    background: #0b243aa3;
+    border: 1px solid #d2eced56;
+    border-radius: 24px;
+    min-height: 40px;
+    backdrop-filter: blur(8px);
+}
+.snow-glass .q-icon { font-size: 19px; }
+.snow-menu { width: min(440px, 45vw); margin-left: clamp(0px, 6vw, 120px); gap: clamp(22px, 4vh, 44px); }
+.snow-brand { gap: 0; text-shadow: 0 2px 12px #051932; }
+.snow-kicker {
+    color: var(--gold);
+    font: bold 15px var(--serif);
+    letter-spacing: .36em;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: nowrap;
+}
+.snow-kicker::before, .snow-kicker::after {
+    content: "";
+    width: 48px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--gold));
+}
+.snow-kicker::after { transform: scaleX(-1); }
+.snow-title {
+    font: 700 clamp(48px, 5.8vw, 90px)/1.4 var(--serif);
+    letter-spacing: .03em;
+    color: #fff9e8;
+    text-shadow: 0 3px 2px #203a52, 0 8px 32px #041329;
+}
+:lang(zh) .snow-title {
+    font-size: clamp(70px, 7.1vw, 112px);
+    letter-spacing: .13em;
+    padding-left: .13em;
+}
+.snow-tagline { font-size: 15px; letter-spacing: .08em; color: #d7ebef; }
+.snow-settings {
+    width: 100%;
+    padding: clamp(21px, 2.35vw, 32px);
+    gap: 15px;
+    border-radius: 22px;
+    background: linear-gradient(150deg, #1b425ee6, #0a263edd 76%);
+    backdrop-filter: blur(14px);
+    border: 1px solid #ebcc9299;
+    box-shadow: inset 0 0 0 5px #122f4650, inset 0 0 0 6px #a1c7cf36, 0 15px 48px #00112073;
+}
+.snow-setting {
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 15px;
+    font-weight: 600;
+    gap: 8px;
+    flex-wrap: nowrap;
+}
+.snow-toggle.q-btn-group {
+    width: 74%;
+    border-radius: 11px;
+    background: #081e33ad;
+    padding: 4px;
+    color: #d0e5ee;
+    border: 1px solid #94c4d033;
+}
+.snow-toggle .q-btn {
+    border-radius: 8px !important;
+    min-height: 36px;
+    padding: 0 3px;
+    text-transform: none;
+    font-weight: 600;
+}
+.snow-toggle .q-btn[aria-pressed="true"]::before {
+    background: linear-gradient(#cef4eb, #a5d8d4);
+    box-shadow: inset 0 1px 1px #fcffffad;
+}
+.snow-toggle .q-btn[aria-pressed="true"] .q-btn__content { color: #103849; }
+.snow-difficulty-hint {
+    align-self: center;
+    text-align: center;
+    font-size: 13px;
+    color: #c5deeb;
+    margin: -2px 0 4px;
+}
+.snow-start.q-btn, .snow-online.q-btn, .snow-confirm.q-btn {
+    width: 100%;
+    min-height: 48px;
+    border-radius: 11px;
+    font-weight: 700;
+    font-size: 17px;
+    letter-spacing: .06em;
+}
+.snow-online.q-btn { font-size: 16px; min-height: 44px; }
+.snow-online.q-btn::before { border-color: #c6e5ec80; }
+.snow-start.q-btn, .snow-confirm.q-btn:not(.disabled) {
+    color: #352716 !important;
+    background: linear-gradient(#ffe5ab, #efb965) !important;
+    box-shadow: inset 0 1px 2px #fff6d1, 0 3px 0 #a36a32, 0 6px 17px #07172957;
+}
+.snow-start .q-icon { font-size: 26px; }
+.snow-start:hover, .snow-confirm:not(.disabled):hover { filter: brightness(1.07); }
+.snow-menu-shell { width: min(100%, 480px); text-align: center; }
+.snow-heading, .snow-subtitle { color: #fff6df; text-shadow: 0 2px 7px #00172e; }
+.snow-shell { max-width: 1120px; margin-inline: auto; }
+.snow-panel, .snow-action-tray {
+    color: var(--ink);
+    background: linear-gradient(158deg, #fffdf5f7, #e0eef3f5);
+    box-shadow: 0 12px 34px #011c3750, inset 0 0 0 4px #ffffff4d;
+    border: 1px solid #fff4d7cf;
+    border-radius: 18px;
+}
+.snow-rules { padding: 24px; font-size: 15px; line-height: 1.8; }
+.snow-rules ul { list-style: disc; padding-left: 1.25em; }
+.snow-rules p { margin-bottom: 12px; }
+.snow-muted, .snow-hint { color: #456376; }
+
+/* The board stays visible as the hand or history changes. */
+.snow-table { gap: 12px; padding-block: 14px 22px; }
+.snow-toolbar {
+    width: 100%;
+    align-items: center;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    padding-inline: 6px;
+}
+.snow-toolbar > :first-child { justify-self: start; }
+.snow-toolbar > :last-child { justify-self: end; }
+.snow-game-grid {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1.02fr 1fr;
+    grid-template-areas: "board scores" "board actions";
+    gap: 14px clamp(20px, 4vw, 64px);
+    align-items: center;
+    margin-block: auto;
+}
+.snow-board-panel {
+    grid-area: board;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    gap: 0;
+    position: sticky;
+    top: 8px;
+}
+.snow-board-wrap { width: min(100%, 69vh); aspect-ratio: 1122 / 1402; }
+.snow-board-svg {
+    width: 100%;
+    height: auto;
+    background: url('/artwork/pine.webp') center / contain no-repeat;
+    filter: drop-shadow(2px 10px 13px #00132b69);
+    display: block;
+}
+.snow-pawn, .snow-berry {
+    filter: drop-shadow(1px 5px 5px #001732a8);
+}
+.snow-medallion circle, .snow-medallion text { transition: fill .18s ease; }
+.snow-game-grid:has([aria-pressed="true"][data-level="1"]) .snow-level-1,
+.snow-game-grid:has([aria-pressed="true"][data-level="2"]) .snow-level-2,
+.snow-game-grid:has([aria-pressed="true"][data-level="3"]) .snow-level-3,
+.snow-game-grid:has([aria-pressed="true"][data-level="4"]) .snow-level-4,
+.snow-game-grid:has([aria-pressed="true"][data-level="5"]) .snow-level-5,
+.snow-game-grid:has([aria-pressed="true"][data-level="6"]) .snow-level-6,
+.snow-game-grid:has([aria-pressed="true"][data-level="7"]) .snow-level-7 {
+    --ring: #ffcb69;
+    --numeral: #142d44;
+    --shine: drop-shadow(0 0 22px #ffca53);
+}
+.snow-medallion { filter: var(--shine, drop-shadow(1px 5px 5px #001732a8)); }
+.snow-medallion circle:first-child { fill: var(--ring, #102e47); }
+.snow-medallion text { fill: var(--numeral, #fff3d7); }
+.snow-side-panel.q-card {
+    grid-area: scores;
+    gap: 6px;
+    align-self: end;
+    padding: 16px 22px 8px;
+}
+.snow-side-panel .q-item { padding: 0; min-height: 34px; font-size: 13px; }
+.snow-side-panel .q-item__section--avatar { min-width: 24px; padding-right: 8px; }
+.snow-side-panel .q-icon { font-size: 19px; }
+.snow-score-row {
+    display: grid;
+    width: 100%;
+    grid-template-columns: 30px minmax(0, 1.35fr) 58px minmax(0, 1.8fr) 26px;
+    align-items: center;
+    gap: 10px;
+    min-height: 24px;
+}
+.snow-player.q-badge { font-weight: 700; border-radius: 7px; padding: 4px; justify-content: center; }
+.snow-play { text-align: center; color: #16565e; font-size: 12px; font-weight: 700; }
+.snow-points { font-size: 17px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.snow-log {
+    background: #d2e3ebad;
+    padding: 8px;
+    height: 130px;
+    overflow: auto;
+    border-radius: 8px;
+    white-space: pre-wrap;
+    line-height: 1.65;
+}
+.snow-action-tray {
+    grid-area: actions;
+    align-self: start;
+    padding: 14px 22px 18px;
+    gap: 10px;
+}
+.snow-hand { width: 100%; align-items: center; gap: 10px; }
+.snow-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    justify-content: center;
+    text-align: center;
+    color: #15565e;
+    min-height: 26px;
+    font-size: 16px;
+    font-weight: 700;
+}
+.snow-hint { font-size: 14px; min-height: 21px; text-align: center; }
+.snow-confirm.q-btn { min-height: 42px; font-size: 16px; }
+.snow-confirm.q-btn.disabled { background: #b8cdd8 !important; color: #3d5260 !important; opacity: 1 !important; }
+.snow-card-row {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: clamp(6px, .75vw, 11px);
+    padding-top: 4px;
+}
+.snow-card {
+    --pigment: #1a4c69;
+    --sky: #fafdff;
+    --horizon: #b8d8e8;
+    color: var(--pigment);
+    background: radial-gradient(ellipse at 50% 20%, #ffffff80, transparent 65%),
+                linear-gradient(var(--sky), var(--horizon));
+    height: clamp(80px, 12.5vh, 113px);
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 4px;
+    padding: 0;
+    border-radius: 11px;
+    border: 1px solid color-mix(in srgb, var(--pigment) 46%, white);
+    box-shadow: 0 2px 0 #29496666, 0 5px 8px #172f3f20;
+    cursor: pointer;
+    transition: transform .16s ease, box-shadow .16s ease;
+}
+.snow-card::before {
+    content: "";
+    position: absolute;
+    inset: 4px;
+    border: 1px solid currentColor;
+    opacity: .32;
+    border-radius: 7px;
+}
+.snow-card--wipe { --pigment: #634187; --sky: #faf2ff; --horizon: #d5c1ed; }
+.snow-card--recover { --pigment: #165e51; --sky: #f3fff4; --horizon: #a6daca; }
+.snow-card--peek { --pigment: #874923; --sky: #fff8e9; --horizon: #f7ce94; }
+.snow-card__value {
+    font: 700 clamp(32px, 5vh, 47px)/1 var(--serif);
+    text-shadow: 0 2px white;
+    margin-bottom: 10px;
+}
+.snow-card__forest { font-size: 18px; opacity: .65; position: absolute; bottom: 7px; }
+.snow-card__name { font-size: clamp(11px, 1vw, 14px); font-weight: 700; }
+.snow-card__icon { font-size: clamp(24px, 3.6vh, 34px); }
+.snow-card:disabled { filter: saturate(.5); opacity: .65; cursor: default; }
+@media (hover: hover) {
+    .snow-card:hover:enabled { transform: translateY(-3px); }
+}
+.snow-card[aria-pressed="true"]:enabled {
+    transform: translateY(-5px);
+    box-shadow: 0 0 0 3px #c4771f, 0 7px 16px #c47e2563;
+}
+.snow-card[aria-pressed="true"]::after {
+    content: "✓";
+    position: absolute;
+    top: -6px;
+    right: -5px;
+    background: #995216;
+    color: white;
+    border-radius: 50%;
+    font: bold 13px/20px sans-serif;
+    width: 20px;
+}
+.snow-card:focus-visible, .q-btn:focus-visible {
+    outline: 3px solid #1687b0;
+    outline-offset: 4px;
+}
+
+@media (max-height: 740px) and (min-width: 761px) {
+    .snow-home { padding-block: 20px; }
+    .snow-title:lang(zh) { font-size: 68px; }
+    .snow-settings { padding: 22px; gap: 11px; }
+    .snow-action-tray, .snow-hand, .snow-table, .snow-side-panel.q-card { gap: 5px; }
+    .snow-card { height: 78px; }
+    .snow-card__forest { font-size: 14px; }
+}
+@media (max-width: 940px) {
+    .snow-menu { margin-left: 0; }
+    .snow-home::before { background-position: 61% center; }
+    .snow-action-tray, .snow-side-panel.q-card { padding-inline: 12px; }
+    .snow-card-row { gap: 7px; }
+}
+@media (max-width: 760px) {
+    .snow-home { padding: 0 14px 24px; justify-content: center; align-items: flex-start; }
+    .snow-home::before {
+        position: absolute;
+        height: clamp(340px, 56dvh, 520px);
+        background-image: linear-gradient(0deg, #0b2238 1%, #0b2238a3 26%, transparent 53%),
+                          url('/artwork/fox.webp');
+        background-position: 82% 42%;
+    }
+    .snow-nav { top: 12px; right: 12px; gap: 6px; }
+    .snow-glass.q-btn { font-size: 13px; padding: 0 12px; min-height: 36px; }
+    .snow-menu { width: min(100%, 440px); margin-top: clamp(200px, 38dvh, 390px); gap: 20px; }
+    .snow-kicker { font-size: 12px; gap: 8px; }
+    .snow-title, .snow-title:lang(zh) { font-size: 52px; line-height: 1.28; }
+    .snow-tagline { font-size: 13px; }
+    .snow-settings { gap: 12px; padding: 20px; }
+    .snow-setting { font-size: 14px; }
+    .snow-toggle .q-btn { font-size: 13px; }
+    .snow-table { padding: 8px 10px 18px; gap: 5px; }
+    .snow-toolbar .snow-heading { font-size: 19px; }
+    .snow-toolbar .q-btn--round { padding: 0; }
+    .snow-game-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "board" "actions" "scores"; max-width: 500px; gap: 10px; }
+    .snow-board-panel { position: static; }
+    .snow-board-wrap { width: min(100%, max(285px, 38dvh)); }
+    .snow-action-tray, .snow-hand { gap: 6px; }
+    .snow-action-tray { padding: 10px 12px 12px; }
+    .snow-status { font-size: 14px; }
+    .snow-score-row { gap: 5px; grid-template-columns: 28px minmax(0, 1.5fr) 50px minmax(0, 1fr) 22px; }
+    .snow-play { font-size: 11px; }
+    .snow-card { height: clamp(72px, 10dvh, 96px); }
+    .snow-card__value { font-size: 32px; }
+    .snow-card__forest { font-size: 14px; }
+    .snow-card__name { font-size: clamp(9px, 2.9vw, 13px); }
+    .snow-hint { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .snow-page *, .snow-home * { transition: none !important; animation: none !important; }
+}
