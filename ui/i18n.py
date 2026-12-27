@@ -306,6 +306,8 @@ def describe_event(e: Event, lang: str = "zh", names: dict[int, str] | None = No
             )
         case PlayerKnocked():
             cause = KNOCK_CAUSES[lang][e.cause]
+            if zh and e.cause == "wipe":
+                return f"{n(e.pid)} {cause}"
             where = (f"于 {e.height} 层" if zh else f"at level {e.height} ") if e.height else ""
             return f"{n(e.pid)} {where}{cause}坠落" if zh else f"{n(e.pid)} {where}falls ({cause})"
         case BattleScored():

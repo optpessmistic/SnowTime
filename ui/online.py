@@ -161,7 +161,7 @@ async def room_page(code: str) -> None:
     animating = False
     game_grid = None
 
-    with ui.column().classes("snow-page items-center gap-4"):
+    with ui.column().classes("snow-page items-center gap-4") as page:
         header = ui.row().classes(
             "snow-shell snow-room-head w-full justify-center items-center gap-3"
         )
@@ -171,14 +171,26 @@ async def room_page(code: str) -> None:
     # ---------------------------------------------------------------- 大厅
 
     def take_seat() -> None:
+        if not join_button.enabled or token is not None or room.phase is not RoomPhase.LOBBY:
+            return
+        join_button.disable()
         name = app.storage.user.get("nickname", _t(lang, "default_player"))
         try:
-            _, seat = registry.join(code, name)
+            seat = room.join(name)
         except RoomError as e:
+            join_button.enable()
             ui.notify(str(e), type="negative")
             return
         remember_token(code, seat.token)
         ui.navigate.to(f"/room/{code}")
+
+    # Seat updates redraw the roster. Keep this button's ID stable so simultaneous
+    # invite clicks are not discarded while another player is connecting.
+    with page:
+        join_button = ui.button(T("take_seat"), on_click=take_seat).props(
+            "color=secondary unelevated"
+        )
+        join_button.visible = False
 
     def host_is_offline() -> bool:
         host = next((seat for seat in room.seats if room.is_host(seat.token)), None)
@@ -239,8 +251,8 @@ async def room_page(code: str) -> None:
                     on_click=copy_invite,
                 ).props("flat color=secondary").classes("self-start")
             if token is None:
-                ui.button(T("take_seat"), on_click=take_seat).props("color=secondary unelevated")
-            elif room.is_host(token):
+                return
+            if room.is_host(token):
                 with ui.row().classes(
                     "snow-panel w-full max-w-lg gap-3 items-center justify-center p-3"
                 ):
@@ -592,6 +604,7 @@ async def room_page(code: str) -> None:
 
     def render() -> None:
         if room.closed:
+            join_button.visible = False
             header.clear()
             body.clear()
             with header:
@@ -601,6 +614,7 @@ async def room_page(code: str) -> None:
                 ui.button(T("back_lobby"), on_click=lambda: ui.navigate.to("/online"))
             return
         refresh_identity()
+        join_button.visible = token is None and room.phase is RoomPhase.LOBBY
         header.clear()
         with header:
             ui.label(T("room", code=code)).classes("snow-heading text-2xl font-bold")
