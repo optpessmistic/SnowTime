@@ -26,7 +26,7 @@ from server import (
 from ui.components import COLORS, board_svg
 from ui.i18n import describe_event
 from ui.i18n import t as _t
-from ui.online_lifecycle import RoomConnection
+from ui.online_lifecycle import RoomConnection, same_pending_choice
 from ui.theme import apply_theme, current_language
 from ui.widgets import hand_controls, score_row
 
@@ -154,6 +154,7 @@ async def room_page(code: str) -> None:
     event_loop = asyncio.get_running_loop()
     busy = {"v": False}
     render_pending = {"v": False}
+    last_game_view: PlayerView | None = None
 
     with ui.column().classes("snow-page items-center gap-4"):
         header = ui.row().classes("snow-shell w-full justify-center items-center gap-3")
@@ -190,6 +191,8 @@ async def room_page(code: str) -> None:
         )
 
     def render_lobby() -> None:
+        nonlocal last_game_view
+        last_game_view = None
         body.clear()
         with body:
             with ui.card().classes("snow-panel snow-panel--strong w-full max-w-lg gap-3 p-5"):
@@ -301,8 +304,18 @@ async def room_page(code: str) -> None:
     # ---------------------------------------------------------------- 对局
 
     def render_game() -> None:
+        nonlocal last_game_view
         view = room.view_for(token)
         if view is None:
+            return
+        # Recreating the hand would erase the preview and drop clicks already in
+        # flight to the old button IDs. Until the choice changes, only the other
+        # seats' status and the host controls can change.
+        preserve_choice = same_pending_choice(last_game_view, view)
+        last_game_view = view
+        if preserve_choice:
+            render_scores.refresh()
+            render_host_controls.refresh()
             return
         body.clear()
         with body:
@@ -326,7 +339,7 @@ async def room_page(code: str) -> None:
                     ui.label(_t(lang, "score_panel", track=view.track_length)).classes(
                         "font-bold text-slate-800"
                     )
-                    render_scores(view)
+                    render_scores()
                     ui.separator()
                     with ui.expansion(_t(lang, "log"), icon="history").classes(
                         "w-full text-slate-700"
@@ -337,6 +350,7 @@ async def room_page(code: str) -> None:
                             if line:
                                 log_box.push(line)
                 with ui.column().classes("snow-action-tray items-center gap-2"):
+                    render_host_controls()
                     render_actions(view)
 
     def seat_names() -> dict[int, str]:
@@ -353,7 +367,12 @@ async def room_page(code: str) -> None:
                 pos[view.me.pid] = view.me.committed.value
         return pos
 
-    def render_scores(view: PlayerView) -> None:
+    @ui.refreshable
+    def render_scores() -> None:
+        # Refresh callbacks can run after another room update; read the latest view.
+        view = last_game_view
+        if view is None:
+            return
         names = seat_names()
         # (pid, 分数, 是否已出牌) —— "谁出过牌"是公开信息（看得见牌扣在桌上）
         rows = []
@@ -378,7 +397,8 @@ async def room_page(code: str) -> None:
                 lang=lang,
             )
 
-    def render_actions(view: PlayerView) -> None:
+    @ui.refreshable
+    def render_host_controls() -> None:
         if token is not None:
             with ui.row().classes("gap-2"):
                 if room.is_host(token) and room.phase is RoomPhase.PLAYING:
@@ -389,6 +409,7 @@ async def room_page(code: str) -> None:
                         on_click=lambda: safe(room.claim_host, token),
                     ).props("flat color=warning")
 
+    def render_actions(view: PlayerView) -> None:
         if room.phase is RoomPhase.FINISHED:
             names = seat_names()
             sep = "、" if lang == "zh" else ", "

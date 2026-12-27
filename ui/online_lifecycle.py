@@ -4,7 +4,24 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from server import PlayerView
+
+
+def same_pending_choice(previous: PlayerView | None, current: PlayerView) -> bool:
+    """An opponent's response or a presence update doesn't invalidate our controls."""
+    return (
+        previous is not None
+        and bool(current.my_actions)
+        and previous.viewer_pid == current.viewer_pid
+        and previous.round_no == current.round_no
+        and previous.phase == current.phase
+        and previous.me == current.me
+        and previous.my_actions == current.my_actions
+        and previous.branches == current.branches
+    )
 
 
 class ConnectableRoom(Protocol):
@@ -53,4 +70,4 @@ class RoomConnection:
             self._deleted = True
 
 
-__all__ = ["RoomConnection"]
+__all__ = ["RoomConnection", "same_pending_choice"]

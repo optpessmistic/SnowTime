@@ -2,7 +2,42 @@
 
 import pytest
 
-from ui.online_lifecycle import RoomConnection
+from engine import CommitCard, PeekReplace, RecoverPick, apply_action
+from server import project, project_spectator
+from tests.helpers import PEEK, RECOVER, commit_all, custom_state, num
+from ui.online_lifecycle import RoomConnection, same_pending_choice
+
+
+def test_other_commits_preserve_my_controls_until_i_play():
+    state = custom_state([{}, {}, {}])
+    first = project(state, 0)
+    assert not same_pending_choice(None, first)
+    assert same_pending_choice(first, project(state, 0))
+    state = apply_action(state, CommitCard(pid=1, card=num(4))).state
+    second = project(state, 0)
+    assert second.opponents[0].has_committed
+    assert same_pending_choice(first, second)
+    assert not same_pending_choice(second, project(state, 2))
+    assert not same_pending_choice(second, project_spectator(state))
+    assert not same_pending_choice(second, second.model_copy(update={"round_no": 2}))
+    state = apply_action(state, CommitCard(pid=0, card=num(1))).state
+    assert not same_pending_choice(second, project(state, 0))
+
+
+@pytest.mark.parametrize(
+    ("special", "response"),
+    [(PEEK, PeekReplace(pid=1, card=num(3))), (RECOVER, RecoverPick(pid=1, cards=()))],
+)
+def test_parallel_special_choices_are_preserved_only_in_their_own_phase(special, response):
+    state = custom_state([{}, {}, {}])
+    before = project(state, 0)
+    state, _ = commit_all(state, {0: special, 1: special, 2: num(2)})
+    picking = project(state, 0)
+    assert not same_pending_choice(before, picking)
+    state = apply_action(state, response).state
+    assert same_pending_choice(picking, project(state, 0))
+    state = apply_action(state, project(state, 0).my_actions[0]).state
+    assert not same_pending_choice(picking, project(state, 0))
 
 
 class FakeRoom:
